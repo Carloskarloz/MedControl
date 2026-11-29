@@ -55,8 +55,8 @@ const alertState = {
     stockResolved: false
 };
 const pharmacyInventory = [
-    { id: 'losartan', name: 'Losartán 50 mg', form: 'Comprimidos', stock: 24, minimum: 20, expiry: '15/10/2027' },
-    { id: 'metformin', name: 'Metformina 850 mg', form: 'Comprimidos', stock: 12, minimum: 20, expiry: '15/11/2026' }
+    { id: 'losartan', name: 'Losartán 50 mg', form: 'Comprimidos', stock: 24, minimum: 20 },
+    { id: 'metformin', name: 'Metformina 850 mg', form: 'Comprimidos', stock: 12, minimum: 20 }
 ];
 const pharmacyMovements = { received: 0, dispensed: 0 };
 let pharmacyNotice = '';
@@ -118,11 +118,11 @@ const VIEW_TITLES = {
     'Resumen': ['Buenos días, Juan.', 'Aquí tienes el estado de tus tratamientos.'],
     'Mis tratamientos': ['Tus tratamientos', 'Consulta tus medicamentos, horarios y duración.'],
     'Dosis': ['Seguimiento de dosis', 'Registra cada toma y mejora tu adherencia.'],
-    'Medicamentos': ['Tus medicamentos', 'Consulta disponibilidad, stock y vencimientos.'],
+    'Medicamentos': ['Tus medicamentos', 'Consulta disponibilidad y stock del inventario.'],
     'Alertas': ['Alertas y recordatorios', 'Revisa los avisos importantes de tu tratamiento.'],
     'Administración': ['Panel de administración', 'Gestiona usuarios, tratamientos y alertas del sistema.'],
-    'Farmacia': ['Resumen de farmacia', 'Supervisa existencias, vencimientos y movimientos.'],
-    'Inventario': ['Inventario de medicamentos', 'Controla existencias, mínimos y fechas de vencimiento.'],
+    'Farmacia': ['Resumen de farmacia', 'Supervisa existencias y movimientos del inventario.'],
+    'Inventario': ['Inventario de medicamentos', 'Controla existencias y mínimos del stock.'],
     'Dispensación': ['Registro de dispensación', 'Registra la salida de medicamentos del inventario.']
 };
 
@@ -136,7 +136,7 @@ function generateTreatmentsStats() {
     return `
         <div class="stat"><label>Tratamientos activos</label><strong>02 <em>estables</em></strong></div>
         <div class="stat"><label>Dosis diarias</label><strong>04 <em>programadas</em></strong></div>
-        <div class="stat"><label>Próximo término</label><strong>30 <em>SEP 2026</em></strong></div>
+        <div class="stat"><label>Seguimiento</label><strong>Activo <em>sin alertas</em></strong></div>
         <div class="stat"><label>Adherencia</label><strong>90% <em>+4.2%</em></strong></div>
     `.trim();
 }
@@ -151,23 +151,23 @@ function generateTreatmentsContent() {
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon">L</span>Losartán 50 mg</div>
                     <div class="dose">1 comprimido · cada 24 h</div>
-                    <div class="status">01/09 - 30/09</div>
+                    <div class="status">En curso</div>
                     <button class="link">Detalle</button>
                 </div>
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon" style="background:#fff1d9;color:#be7a10">M</span>Metformina 850 mg</div>
                     <div class="dose">1 comprimido · cada 24 h</div>
-                    <div class="status warning">01/09 - 30/09</div>
+                    <div class="status warning">Pendiente</div>
                     <button class="link">Detalle</button>
                 </div>
             </div>
         </section>
         <div class="side">
             <section class="card">
-                <div class="card-header"><div><h2>Próximas fechas</h2><p>Revisa la duración de tus tratamientos</p></div></div>
+                <div class="card-header"><div><h2>Seguimiento</h2><p>Estado general del tratamiento</p></div></div>
                 <div class="alert-list">
-                    <div class="alert"><i class="dot green"></i><div><b>Losartán</b><small>Termina en 36 días</small></div></div>
-                    <div class="alert"><i class="dot"></i><div><b>Metformina</b><small>Termina en 36 días</small></div></div>
+                    <div class="alert"><i class="dot green"></i><div><b>Losartán</b><small>Control activo y estable</small></div></div>
+                    <div class="alert"><i class="dot"></i><div><b>Metformina</b><small>Requiere revisión de dosis</small></div></div>
                 </div>
             </section>
         </div>
@@ -222,7 +222,7 @@ function generateMedicamentosStats() {
         <div class="stat"><label>Medicamentos activos</label><strong>08 <em>en catálogo</em></strong></div>
         <div class="stat"><label>Stock disponible</label><strong>420 <em>unidades</em></strong></div>
         <div class="stat"><label>Stock bajo</label><strong>02 <em style="color:var(--orange)">alertas</em></strong></div>
-        <div class="stat"><label>Por vencer</label><strong>01 <em style="color:var(--red)">en 30 días</em></strong></div>
+        <div class="stat"><label>Inventario</label><strong>Estable <em>sin incidencias</em></strong></div>
     `.trim();
 }
 
@@ -230,19 +230,19 @@ function generateMedicamentosContent() {
     return `
         <section class="card">
             <div class="card-header">
-                <div><h2>Catálogo de medicamentos</h2><p>Existencias y fechas de vencimiento</p></div>
+                <div><h2>Catálogo de medicamentos</h2><p>Existencias y stock disponible</p></div>
             </div>
             <div class="treatment-list">
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon">L</span>Losartán · 50 mg</div>
                     <div class="dose">Comprimidos · stock 24</div>
-                    <div class="status">Vence 15/10/2027</div>
+                    <div class="status">Disponible</div>
                     <button class="link" data-detail="Losartán · 50 mg">Detalle</button>
                 </div>
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon" style="background:#fff1d9;color:#be7a10">M</span>Metformina · 850 mg</div>
                     <div class="dose">Comprimidos · stock 12</div>
-                    <div class="status warning">Vence 15/11/2026</div>
+                    <div class="status warning">Bajo stock</div>
                     <button class="link" data-detail="Metformina · 850 mg">Detalle</button>
                 </div>
             </div>
@@ -329,14 +329,6 @@ function generateAdminContent() {
     `.trim();
 }
 
-function getPharmacyExpiryDays(item) {
-    const [day, month, year] = item.expiry.split('/').map(Number);
-    const expiryDate = new Date(year, month - 1, day);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return Math.ceil((expiryDate - today) / 86400000);
-}
-
 function getPharmacyLowStock() {
     return pharmacyInventory.filter(item => item.stock <= item.minimum);
 }
@@ -344,38 +336,28 @@ function getPharmacyLowStock() {
 function generatePharmacyStats() {
     const totalUnits = pharmacyInventory.reduce((total, item) => total + item.stock, 0);
     const lowStock = getPharmacyLowStock().length;
-    const expiring = pharmacyInventory.filter(item => {
-        const days = getPharmacyExpiryDays(item);
-        return days >= 0 && days <= 30;
-    }).length;
 
     return `
         <div class="stat"><label>Unidades disponibles</label><strong>${totalUnits} <em>en inventario</em></strong></div>
         <div class="stat"><label>Stock bajo</label><strong>${String(lowStock).padStart(2, '0')} <em style="color:var(--orange)">medicamentos</em></strong></div>
-        <div class="stat"><label>Por vencer</label><strong>${String(expiring).padStart(2, '0')} <em style="color:var(--red)">en 30 días</em></strong></div>
+        <div class="stat"><label>Estado</label><strong>Estable <em>sin incidencias</em></strong></div>
         <div class="stat"><label>Movimientos hoy</label><strong>${pharmacyMovements.received + pharmacyMovements.dispensed} <em>registrados</em></strong></div>
     `.trim();
 }
 
 function generatePharmacyContent() {
     const lowStock = getPharmacyLowStock();
-    const expiring = pharmacyInventory.filter(item => {
-        const days = getPharmacyExpiryDays(item);
-        return days >= 0 && days <= 30;
-    });
 
     return `
         <section class="card">
             <div class="card-header">
-                <div><h2>Estado del inventario</h2><p>Revisión de existencias y vencimientos</p></div>
+                <div><h2>Estado del inventario</h2><p>Revisión de existencias y stock disponible</p></div>
             </div>
             <div class="alert-list">
                 ${lowStock.length
                     ? lowStock.map(item => `<div class="alert"><i class="dot red"></i><div><b>${item.name} · stock bajo</b><small>${item.stock} unidades disponibles · mínimo ${item.minimum}</small></div></div>`).join('')
                     : '<div class="alert"><i class="dot green"></i><div><b>Stock suficiente</b><small>No hay medicamentos bajo el mínimo.</small></div></div>'}
-                ${expiring.length
-                    ? expiring.map(item => `<div class="alert"><i class="dot"></i><div><b>${item.name} · próximo a vencer</b><small>Vence el ${item.expiry}</small></div></div>`).join('')
-                    : '<div class="alert"><i class="dot green"></i><div><b>Vencimientos al día</b><small>No hay medicamentos por vencer en los próximos 30 días.</small></div></div>'}
+                <div class="alert"><i class="dot green"></i><div><b>Inventario estable</b><small>No hay incidencias de stock pendientes.</small></div></div>
             </div>
         </section>
         <div class="side">
@@ -401,14 +383,14 @@ function generatePharmacyInventoryContent() {
     return `
         <section class="card">
             <div class="card-header">
-                <div><h2>Existencias</h2><p>Registra entradas de medicamentos y revisa sus vencimientos</p></div>
+                <div><h2>Existencias</h2><p>Registra entradas de medicamentos y revisa el stock disponible</p></div>
             </div>
             <div class="treatment-list">
                 ${pharmacyInventory.map(item => `
                     <div class="treatment pharmacy-inventory-row">
                         <div class="medicine"><span class="medicine-icon">${item.name.charAt(0)}</span>${item.name}</div>
                         <div class="dose">${item.form} · ${item.stock} unidades</div>
-                        <div class="status ${item.stock <= item.minimum ? 'warning' : ''}">Vence ${item.expiry}</div>
+                        <div class="status ${item.stock <= item.minimum ? 'warning' : ''}">${item.stock <= item.minimum ? 'Bajo stock' : 'Disponible'}</div>
                         <div class="pharmacy-restock">
                             <label>Entrada
                                 <input class="field" type="number" min="1" step="1" value="10" aria-label="Unidades para reponer ${item.name}">
@@ -710,6 +692,9 @@ function setupLogin() {
         return accounts;
     };
 
+    const normalizeEmail = value => value.trim().toLowerCase();
+    const normalizeRut = value => value.replace(/[^0-9k]/gi, '').toUpperCase();
+
     const showLoginError = (element, message) => {
         element.textContent = message;
         element.hidden = false;
@@ -771,12 +756,12 @@ function setupLogin() {
     DOM.login.form.addEventListener('submit', event => {
         event.preventDefault();
 
-        const email = DOM.login.email.value.trim().toLowerCase();
+        const email = normalizeEmail(DOM.login.email.value);
         const password = DOM.login.password.value;
         let account = demoAccounts[email];
 
         try {
-            const registeredAccount = readRegisteredAccounts().find(item => item.email === email);
+            const registeredAccount = readRegisteredAccounts().find(item => normalizeEmail(item.email || '') === email);
             if (!account && registeredAccount) {
                 account = { ...registeredAccount, role: 'usuario' };
             }
@@ -799,7 +784,7 @@ function setupLogin() {
         event.preventDefault();
 
         const name = DOM.login.registerName.value.trim();
-        const email = DOM.login.registerEmail.value.trim().toLowerCase();
+        const email = normalizeEmail(DOM.login.registerEmail.value);
         const phone = formatPhone(DOM.login.registerPhone.value);
         const rut = formatRut(DOM.login.registerRut.value);
         const password = DOM.login.registerPassword.value;
@@ -832,8 +817,12 @@ function setupLogin() {
 
         try {
             const accounts = readRegisteredAccounts();
-            if (accounts.some(account => account.email === email)) {
-                showLoginError(DOM.login.registerError, 'Ya existe una cuenta registrada con ese correo.');
+            const rutKey = normalizeRut(rut);
+            if (accounts.some(account =>
+                normalizeEmail(account.email || '') === email ||
+                (account.rut && normalizeRut(account.rut) === rutKey)
+            )) {
+                showLoginError(DOM.login.registerError, 'Ya existe una cuenta con esos datos. Inicia sesión con tu correo y contraseña.');
                 return;
             }
 
@@ -924,17 +913,19 @@ function renderMedicineDetail(detailName) {
         'Losartán · 50 mg': {
             title: 'Losartán 50 mg',
             lines: [
-                '<b>Presentación</b><br><small>Comprimidos · 30 unidades</small>',
-                '<b>Horario</b><br><small>08:00 · cada 24 h</small>',
-                '<b>Stock</b><br><small>24 unidades · vence 15/10/2027</small>'
+                '<b>Presentación</b><br><small>Comprimidos · 28 unidades</small>',
+                '<b>Indicaciones</b><br><small>Hipertensión arterial y control del riesgo cardiovascular</small>',
+                '<b>Horario</b><br><small>08:00 · 1 comprimido cada 24 h</small>',
+                '<b>Stock</b><br><small>24 unidades disponibles</small>'
             ]
         },
         'Metformina · 850 mg': {
             title: 'Metformina 850 mg',
             lines: [
                 '<b>Presentación</b><br><small>Comprimidos · 60 unidades</small>',
-                '<b>Horario</b><br><small>20:00 · cada 24 h</small>',
-                '<b>Stock</b><br><small>12 unidades · vence 15/11/2026</small>'
+                '<b>Indicaciones</b><br><small>Control de glicemia en diabetes tipo 2</small>',
+                '<b>Horario</b><br><small>20:00 · 1 comprimido cada 24 h</small>',
+                '<b>Stock</b><br><small>12 unidades disponibles</small>'
             ]
         },
     };
