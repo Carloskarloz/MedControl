@@ -1,0 +1,251 @@
+package cl.medcontrol.backend.config;
+
+import cl.medcontrol.backend.security.JwtAuthenticationFilter;
+
+import jakarta.servlet.DispatcherType;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter) {
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(
+            AuthenticationConfiguration configuration) throws Exception {
+        return configuration.getAuthenticationManager();
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http) throws Exception {
+
+        http
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session ->
+                session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .httpBasic(basic -> basic.disable())
+            .formLogin(form -> form.disable())
+
+            .authorizeHttpRequests(auth -> auth
+
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+
+                // Login y registro publicos
+                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/usuarios").permitAll()
+
+                // Usuarios: ADMIN
+                .requestMatchers("/api/usuarios", "/api/usuarios/**")
+                    .hasRole("ADMIN")
+
+                // Medicamentos: FARMACIA y ADMIN
+                .requestMatchers("/api/medicamentos", "/api/medicamentos/**")
+                    .hasAnyRole("FARMACIA", "ADMIN")
+
+                // Inventario por lotes: FARMACIA y ADMIN
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/lotes",
+                    "/api/lotes/*"
+                ).hasAnyRole("FARMACIA", "ADMIN")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/lotes"
+                ).hasAnyRole("FARMACIA", "ADMIN")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/lotes/*"
+                ).hasAnyRole("FARMACIA", "ADMIN")
+
+                .requestMatchers(
+                    HttpMethod.DELETE,
+                    "/api/lotes/*"
+                ).hasAnyRole("FARMACIA", "ADMIN")
+
+                // Bloquear otros metodos y rutas de lotes
+                .requestMatchers("/api/lotes", "/api/lotes/**")
+                    .denyAll()
+
+                // Pacientes
+                .requestMatchers(HttpMethod.GET, "/api/pacientes/me")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.PUT, "/api/pacientes/me")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.POST, "/api/pacientes")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.GET, "/api/pacientes")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/pacientes/*")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/pacientes/*")
+                    .hasRole("ADMIN")
+                .requestMatchers("/api/pacientes", "/api/pacientes/**")
+                    .denyAll()
+
+                // Medicamentos asociados a tratamientos: PACIENTE
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/tratamientos/*/medicamentos"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/tratamientos/*/medicamentos"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/tratamiento-medicamentos/*"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.DELETE,
+                    "/api/tratamiento-medicamentos/*"
+                ).hasRole("PACIENTE")
+
+                // Horarios de dosis: PACIENTE
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/tratamiento-medicamentos/*/horarios"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/tratamiento-medicamentos/*/horarios"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/horarios/*"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.DELETE,
+                    "/api/horarios/*"
+                ).hasRole("PACIENTE")
+
+                // Registro de dosis: PACIENTE
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/dosis/me"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/dosis/me/pendientes"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/horarios/*/dosis"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/dosis/*/tomar"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/dosis/*/omitir"
+                ).hasRole("PACIENTE")
+
+                // Alertas de farmacia
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/farmacia/me"
+                ).hasRole("FARMACIA")
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/farmacia/me/no-leidas"
+                ).hasRole("FARMACIA")
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/farmacia/me/count"
+                ).hasRole("FARMACIA")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/alertas/farmacia/*/leida"
+                ).hasRole("FARMACIA")
+
+                // Alertas de pacientes
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/me"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/me/no-leidas"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/alertas/me/count"
+                ).hasRole("PACIENTE")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/alertas/*/leida"
+                ).hasRole("PACIENTE")
+
+                // Bloquear cualquier otra ruta de alertas
+                .requestMatchers("/api/alertas", "/api/alertas/**")
+                    .denyAll()
+
+                // Tratamientos
+                .requestMatchers(HttpMethod.GET, "/api/tratamientos/me")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.POST, "/api/tratamientos")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.PUT, "/api/tratamientos/*")
+                    .hasRole("PACIENTE")
+                .requestMatchers(HttpMethod.GET, "/api/tratamientos")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/tratamientos/*")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/tratamientos/*")
+                    .hasRole("ADMIN")
+                .requestMatchers("/api/tratamientos", "/api/tratamientos/**")
+                    .denyAll()
+
+                .anyRequest().authenticated()
+            )
+
+            .addFilterBefore(
+                jwtAuthenticationFilter,
+                UsernamePasswordAuthenticationFilter.class
+            );
+
+        return http.build();
+    }
+}
