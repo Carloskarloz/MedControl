@@ -1,4 +1,3 @@
-
 package cl.medcontrol.backend.model;
 
 import jakarta.persistence.Column;
@@ -7,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -21,6 +21,9 @@ public class Institucion {
     @NotBlank(message = "El nombre de la institución es obligatorio")
     @Column(nullable = false, length = 150)
     private String nombre;
+
+    @Column(name = "rut", unique = true, length = 12)
+    private String rut;
 
     @NotBlank(message = "El tipo de institución es obligatorio")
     @Column(nullable = false, length = 50)
@@ -71,6 +74,14 @@ public class Institucion {
 
     public void setNombre(String nombre) {
         this.nombre = nombre;
+    }
+
+    public String getRut() {
+        return rut;
+    }
+
+    public void setRut(String rut) {
+        this.rut = rut;
     }
 
     public String getTipo() {

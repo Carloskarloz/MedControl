@@ -34,6 +34,10 @@ public class Usuario {
     private String email;
 
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @Column(name = "rut", unique = true, length = 12)
+    private String rut;
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @NotBlank(message = "La contraseña es obligatoria")
     @Size(max = 255)
     @Column(nullable = false, length = 255)
@@ -53,11 +57,11 @@ public class Usuario {
     @JoinColumn(name = "institucion_id")
     private Institucion institucion;
 
-    // Constructor vacío requerido por JPA y Jackson
+    // Constructor vacío requerido por JPA y Jackson.
     public Usuario() {
     }
 
-    // Getters y setters
+    // Getters y setters.
 
     public Long getId() {
         return id;
@@ -81,6 +85,14 @@ public class Usuario {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getRut() {
+        return rut;
+    }
+
+    public void setRut(String rut) {
+        this.rut = rut;
     }
 
     public String getPassword() {

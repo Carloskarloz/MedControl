@@ -7,6 +7,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import cl.medcontrol.backend.exception.RecursoDuplicadoException;
 import cl.medcontrol.backend.model.Usuario;
 import cl.medcontrol.backend.repository.UsuarioRepository;
 
@@ -42,19 +43,27 @@ public class UsuarioService {
     public Usuario guardar(Usuario usuario) {
 
         if (usuarioRepository.existsByEmail(usuario.getEmail())) {
-            throw new IllegalArgumentException(
-                "Ya existe un usuario registrado con ese email"
+            throw new RecursoDuplicadoException(
+                    "Ya existe un usuario registrado con ese email"
             );
         }
 
-        // Todo registro realizado por el endpoint público
-        // se crea como PACIENTE y queda activo.
+        if (usuario.getRut() != null
+                && !usuario.getRut().isBlank()
+                && usuarioRepository.existsByRut(usuario.getRut())) {
+
+            throw new RecursoDuplicadoException(
+                    "El RUT ya se encuentra registrado"
+            );
+        }
+
+        // Todo registro público se crea como PACIENTE y activo.
         usuario.setRol("PACIENTE");
         usuario.setActivo(true);
 
-        // La contraseña se almacena con BCrypt.
+        // La contraseña se almacena utilizando BCrypt.
         usuario.setPassword(
-            passwordEncoder.encode(usuario.getPassword())
+                passwordEncoder.encode(usuario.getPassword())
         );
 
         return usuarioRepository.save(usuario);
@@ -69,20 +78,17 @@ public class UsuarioService {
             if (!usuario.getEmail().equalsIgnoreCase(
                     datosActualizados.getEmail())
                     && usuarioRepository.existsByEmail(
-                        datosActualizados.getEmail())) {
+                            datosActualizados.getEmail())) {
 
-                throw new IllegalArgumentException(
-                    "Ya existe un usuario registrado con ese email"
+                throw new RecursoDuplicadoException(
+                        "Ya existe un usuario registrado con ese email"
                 );
             }
 
             usuario.setNombre(datosActualizados.getNombre());
             usuario.setEmail(datosActualizados.getEmail());
 
-            // No se modifica el rol desde la actualización normal.
-            // La administración de roles debe tener un proceso
-            // separado y protegido.
-
+            // El rol no se modifica desde la actualización normal.
             usuario.setActivo(datosActualizados.isActivo());
 
             return usuarioRepository.save(usuario);
