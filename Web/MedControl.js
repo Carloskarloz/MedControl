@@ -28,7 +28,6 @@ const DOM = {
     },
     header: {
         crumb: document.querySelector('.crumb'),
-        notificationsBtn: document.querySelector('#notifications-button'),
         settingsBtn: document.querySelector('#settings-button'),
         utilityPanel: document.querySelector('#utility-panel'),
         medicineDetailTooltip: document.querySelector('#medicine-detail-tooltip'),
@@ -1149,11 +1148,7 @@ function toggleUtilityPanel(type) {
  * Configura los eventos del panel de utilidades
  */
 function setupUtilityPanel() {
-    const { notificationsBtn, settingsBtn, utilityPanel } = DOM.header;
-    
-    if (notificationsBtn) {
-        notificationsBtn.addEventListener('click', () => toggleUtilityPanel('notifications'));
-    }
+    const { settingsBtn, utilityPanel } = DOM.header;
     
     if (settingsBtn) {
         settingsBtn.addEventListener('click', () => toggleUtilityPanel('settings'));
