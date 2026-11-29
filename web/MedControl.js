@@ -31,6 +31,7 @@ const DOM = {
         notificationsBtn: document.querySelector('#notifications-button'),
         settingsBtn: document.querySelector('#settings-button'),
         utilityPanel: document.querySelector('#utility-panel'),
+        medicineDetailTooltip: document.querySelector('#medicine-detail-tooltip'),
     },
     welcome: {
         title: document.querySelector('.welcome h1'),
@@ -45,44 +46,132 @@ const DOM = {
 
 let currentRole = null;
 let currentView = 'Resumen';
+let currentUserEmail = null;
+let medicineTooltipHideTimer = null;
 const dailyDoses = {
     taken: 3,
     total: 4,
     metforminTaken: false
 };
 const alertState = {
-    doseResolved: false,
-    stockResolved: false
+    doseResolved: false
 };
-const pharmacyInventory = [
-    { id: 'losartan', name: 'Losartán 50 mg', form: 'Comprimidos', stock: 24, minimum: 20 },
-    { id: 'metformin', name: 'Metformina 850 mg', form: 'Comprimidos', stock: 12, minimum: 20 }
+
+const MEDICINE_STORAGE_KEY = 'medcontrol-medicines';
+const defaultMedicines = [
+    { id: 'losartan', name: 'Losartán', dose: '50 mg', form: 'Comprimidos', stock: 24, expiry: '2027-12-31', active: true },
+    { id: 'metformin', name: 'Metformina', dose: '850 mg', form: 'Comprimidos', stock: 12, expiry: '2027-06-30', active: true },
+    { id: 'aspirin', name: 'Aspirina', dose: '100 mg', form: 'Comprimidos', stock: 8, expiry: '2025-10-15', active: true },
+    { id: 'insulin', name: 'Insulina', dose: '100 UI/ml', form: 'Ampollas', stock: 0, expiry: '2028-03-31', active: false }
 ];
-const pharmacyMovements = { received: 0, dispensed: 0 };
-let pharmacyNotice = '';
-let pharmacyNoticeType = 'success';
+
+function loadMedicines() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(MEDICINE_STORAGE_KEY));
+        if (Array.isArray(saved) && saved.length) {
+            return saved;
+        }
+    } catch (error) {
+        console.warn('No se pudo cargar el catálogo de medicamentos.', error);
+    }
+    return defaultMedicines.map(medicine => ({ ...medicine }));
+}
+
+let medicines = loadMedicines();
+
+const ALLERGY_STORAGE_KEY = 'medcontrol-patient-allergies';
+const defaultAllergies = [
+    { id: 'allergy-penicillin', email: 'usuario@medcontrol.demo', name: 'Penicilina', type: 'Medicamento', severity: 'Alta', reaction: 'Urticaria y dificultad respiratoria', notes: 'Evitar todos los derivados de penicilina.', active: true },
+    { id: 'allergy-peanuts', email: 'usuario@medcontrol.demo', name: 'Cacahuates', type: 'Alimento', severity: 'Media', reaction: 'Hinchazón facial', notes: 'Consultar ante exposición accidental.', active: true }
+];
+
+function loadAllergies() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(ALLERGY_STORAGE_KEY));
+        if (Array.isArray(saved)) return saved;
+    } catch (error) {
+        console.warn('No se pudieron cargar las alergias.', error);
+    }
+    return defaultAllergies.map(allergy => ({ ...allergy }));
+}
+
+let patientAllergies = loadAllergies();
+
+function saveAllergies() {
+    localStorage.setItem(ALLERGY_STORAGE_KEY, JSON.stringify(patientAllergies));
+}
+
+function getCurrentUserAllergies() {
+    if (!currentUserEmail) return [];
+    return patientAllergies.filter(allergy => allergy.email === currentUserEmail && allergy.active);
+}
+
+const INSTITUTION_STORAGE_KEY = 'medcontrol-institutions';
+const LOT_STORAGE_KEY = 'medcontrol-inventory-lots';
+const PHARMACY_ASSIGNMENT_STORAGE_KEY = 'medcontrol-pharmacy-associations';
+const defaultInstitutions = [
+    { id: 'farmacia-a', name: 'Farmacia Central', type: 'Farmacia', address: 'Av. Libertad 1250', phone: '9 6123 4501', email: 'central@medcontrol.demo', active: true },
+    { id: 'farmacia-b', name: 'Instituto San Lucas', type: 'Institución de salud', address: 'Los Alerces 840', phone: '9 6234 5602', email: 'sanlucas@medcontrol.demo', active: true }
+];
+const defaultLots = [
+    { id: 'lot-a1', institutionId: 'farmacia-a', medicine: 'Paracetamol', lot: 'A001', stock: 50, expiry: '2027-08-31' },
+    { id: 'lot-a2', institutionId: 'farmacia-a', medicine: 'Ibuprofeno', lot: 'A002', stock: 20, expiry: '2027-05-15' },
+    { id: 'lot-b1', institutionId: 'farmacia-b', medicine: 'Paracetamol', lot: 'B001', stock: 100, expiry: '2027-11-30' },
+    { id: 'lot-b2', institutionId: 'farmacia-b', medicine: 'Ibuprofeno', lot: 'B002', stock: 10, expiry: '2026-12-20' }
+];
+let institutions = loadStoredArray(INSTITUTION_STORAGE_KEY, defaultInstitutions);
+let inventoryLots = loadStoredArray(LOT_STORAGE_KEY, defaultLots);
+let pharmacyInstitutionId = null;
+let selectedInventoryInstitutionId = null;
+
+function loadStoredArray(key, fallback) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        if (Array.isArray(saved)) return saved;
+    } catch (error) {
+        console.warn(`No se pudo cargar ${key}.`, error);
+    }
+    return fallback.map(item => ({ ...item }));
+}
+
+function saveInstitutions() {
+    localStorage.setItem(INSTITUTION_STORAGE_KEY, JSON.stringify(institutions));
+}
+
+function saveLots() {
+    localStorage.setItem(LOT_STORAGE_KEY, JSON.stringify(inventoryLots));
+}
+
+function isMedicineExpired(medicine) {
+    const expiryDate = new Date(`${medicine.expiry}T23:59:59`);
+    return !Number.isNaN(expiryDate.getTime()) && expiryDate < new Date();
+}
+
+function getMedicineStatus(medicine) {
+    if (isMedicineExpired(medicine)) return 'Vencido';
+    return medicine.active ? 'Activo' : 'Inactivo';
+}
+
+function saveMedicines() {
+    localStorage.setItem(MEDICINE_STORAGE_KEY, JSON.stringify(medicines));
+}
+
+function formatExpiryDate(expiry) {
+    const date = new Date(`${expiry}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return 'Sin fecha';
+    return new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
+}
 
 function renderRoleNotifications() {
     if (currentRole === 'usuario') {
         const notifications = [];
-        if (!alertState.doseResolved) {
-            notifications.push('<p><b>Dosis atrasada</b><br><small>Metformina · ayer a las 20:00</small></p>');
-        }
-        if (!alertState.stockResolved) {
-            notifications.push('<p><b>Stock bajo</b><br><small>Losartán · quedan 12 días</small></p>');
-        }
+        getCurrentUserAllergies().slice(0, 2).forEach(allergy => {
+            notifications.push(`<p><b>Alergia ${allergy.severity.toLowerCase()}</b><br><small>${allergy.name} · ${allergy.reaction || 'Reacción no especificada'}</small></p>`);
+        });
+        notifications.push(`<p><b>${alertState.doseResolved ? 'Dosis registrada' : 'Dosis atrasada'}</b><br><small>Metformina · 20:00 · ${alertState.doseResolved ? 'Resuelta hoy' : 'Pendiente'}</small></p>`);
+        notifications.push('<p><b>Stock bajo</b><br><small>Losartán · quedan 12 días</small></p>');
 
-        return `<h3>Notificaciones</h3>${notifications.join('') || '<p><b>Todo resuelto</b><br><small>No tienes alertas pendientes.</small></p>'}`;
-    }
-
-    if (currentRole === 'farmacia') {
-        const lowStock = pharmacyInventory.filter(item => item.stock <= item.minimum);
-        return `
-            <h3>Alertas de farmacia</h3>
-            ${lowStock.length
-                ? lowStock.map(item => `<p><b>Stock bajo</b><br><small>${item.name} · ${item.stock} unidades</small></p>`).join('')
-                : '<p><b>Inventario al día</b><br><small>No hay medicamentos bajo el mínimo.</small></p>'}
-        `;
+        return `<h3>Alertas de hoy</h3>${notifications.join('')}`;
     }
 
     return `
@@ -111,25 +200,16 @@ function updateTodayDate() {
     }
 }
 
-/**
- * Titulos
- */
 const VIEW_TITLES = {
     'Resumen': ['Buenos días, Juan.', 'Aquí tienes el estado de tus tratamientos.'],
     'Mis tratamientos': ['Tus tratamientos', 'Consulta tus medicamentos, horarios y duración.'],
     'Dosis': ['Seguimiento de dosis', 'Registra cada toma y mejora tu adherencia.'],
     'Medicamentos': ['Tus medicamentos', 'Consulta disponibilidad y stock del inventario.'],
+    'Alergias': ['Mis alergias', 'Registra sustancias, medicamentos y reacciones conocidas.'],
     'Alertas': ['Alertas y recordatorios', 'Revisa los avisos importantes de tu tratamiento.'],
-    'Administración': ['Panel de administración', 'Gestiona usuarios, tratamientos y alertas del sistema.'],
-    'Farmacia': ['Resumen de farmacia', 'Supervisa existencias y movimientos del inventario.'],
-    'Inventario': ['Inventario de medicamentos', 'Controla existencias y mínimos del stock.'],
-    'Dispensación': ['Registro de dispensación', 'Registra la salida de medicamentos del inventario.']
-};
-
-const ROLE_VIEWS = {
-    usuario: ['Resumen', 'Mis tratamientos', 'Dosis', 'Medicamentos', 'Alertas'],
-    administrador: ['Administración'],
-    farmacia: ['Farmacia', 'Inventario', 'Dispensación']
+    'Administración': ['Panel de administración', 'Gestiona usuarios, instituciones y alertas del sistema.'],
+    'Instituciones': ['Gestión de instituciones', 'Administra farmacias e instituciones y sus usuarios.'],
+    'Inventario farmacia': ['Mi inventario', 'Gestiona únicamente los lotes de tu institución.']
 };
 
 function generateTreatmentsStats() {
@@ -151,14 +231,14 @@ function generateTreatmentsContent() {
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon">L</span>Losartán 50 mg</div>
                     <div class="dose">1 comprimido · cada 24 h</div>
-                    <div class="status">En curso</div>
-                    <button class="link">Detalle</button>
+                    <div class="status">Tomada</div>
+                    <button class="link" data-detail="Losartán · 50 mg">Detalle</button>
                 </div>
                 <div class="treatment">
                     <div class="medicine"><span class="medicine-icon" style="background:#fff1d9;color:#be7a10">M</span>Metformina 850 mg</div>
                     <div class="dose">1 comprimido · cada 24 h</div>
-                    <div class="status warning">Pendiente</div>
-                    <button class="link">Detalle</button>
+                    <div class="status ${dailyDoses.metforminTaken ? '' : 'warning'}" data-dose-status="Metformina">${dailyDoses.metforminTaken ? 'Tomada' : 'Pendiente'}</div>
+                    <button class="link" data-detail="Metformina · 850 mg">Detalle</button>
                 </div>
             </div>
         </section>
@@ -167,7 +247,7 @@ function generateTreatmentsContent() {
                 <div class="card-header"><div><h2>Seguimiento</h2><p>Estado general del tratamiento</p></div></div>
                 <div class="alert-list">
                     <div class="alert"><i class="dot green"></i><div><b>Losartán</b><small>Control activo y estable</small></div></div>
-                    <div class="alert"><i class="dot"></i><div><b>Metformina</b><small>Requiere revisión de dosis</small></div></div>
+                    <div class="alert"><i class="dot ${dailyDoses.metforminTaken ? 'green' : ''}"></i><div><b>Metformina</b><small>${dailyDoses.metforminTaken ? 'Dosis registrada hoy' : 'Requiere revisión de dosis'}</small></div></div>
                 </div>
             </section>
         </div>
@@ -218,33 +298,58 @@ function generateDosisContent() {
 }
 
 function generateMedicamentosStats() {
+    const activeCount = medicines.filter(medicine => getMedicineStatus(medicine) === 'Activo').length;
+    const inactiveCount = medicines.filter(medicine => getMedicineStatus(medicine) === 'Inactivo').length;
+    const expiredCount = medicines.filter(medicine => getMedicineStatus(medicine) === 'Vencido').length;
+    const stockCount = medicines
+        .filter(medicine => getMedicineStatus(medicine) === 'Activo')
+        .reduce((total, medicine) => total + Number(medicine.stock || 0), 0);
     return `
-        <div class="stat"><label>Medicamentos activos</label><strong>08 <em>en catálogo</em></strong></div>
-        <div class="stat"><label>Stock disponible</label><strong>420 <em>unidades</em></strong></div>
-        <div class="stat"><label>Stock bajo</label><strong>02 <em style="color:var(--orange)">alertas</em></strong></div>
-        <div class="stat"><label>Inventario</label><strong>Estable <em>sin incidencias</em></strong></div>
+        <div class="stat"><label>Medicamentos activos</label><strong>${String(activeCount).padStart(2, '0')} <em>disponibles</em></strong></div>
+        <div class="stat"><label>Medicamentos inactivos</label><strong>${String(inactiveCount).padStart(2, '0')} <em>deshabilitados</em></strong></div>
+        <div class="stat"><label>Medicamentos vencidos</label><strong>${String(expiredCount).padStart(2, '0')} <em style="color:var(--red)">por fecha</em></strong></div>
+        <div class="stat"><label>Stock disponible</label><strong>${stockCount} <em>unidades</em></strong></div>
     `.trim();
 }
 
 function generateMedicamentosContent() {
+    const medicineRows = medicines.map(medicine => {
+        const status = getMedicineStatus(medicine);
+        const statusClass = status === 'Vencido'
+            ? 'expired'
+            : status === 'Inactivo'
+                ? 'inactive'
+                : '';
+        const initial = medicine.name.charAt(0);
+        const canToggle = status !== 'Vencido';
+        const detailName = `${medicine.name} · ${medicine.dose}`;
+
+        return `
+            <div class="treatment medicine-row" data-medicine-id="${medicine.id}">
+                <div class="medicine"><span class="medicine-icon">${initial}</span>${detailName}</div>
+                <div class="dose">${medicine.form} · stock ${medicine.stock}<br><small>Vence: ${formatExpiryDate(medicine.expiry)}</small></div>
+                <div class="status ${statusClass}">${status}</div>
+                <div class="medicine-actions">
+                    <button class="link" data-detail="${detailName}">Detalle</button>
+                    ${canToggle ? `<button class="link medicine-toggle" data-medicine-toggle="${medicine.id}">${medicine.active ? 'Inactivar' : 'Activar'}</button>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+
     return `
         <section class="card">
             <div class="card-header">
                 <div><h2>Catálogo de medicamentos</h2><p>Existencias y stock disponible</p></div>
+                <select class="field medicine-filter" id="medicine-filter" aria-label="Filtrar medicamentos">
+                    <option value="Todos">Todos</option>
+                    <option value="Activo">Activos</option>
+                    <option value="Inactivo">Inactivos</option>
+                    <option value="Vencido">Vencidos</option>
+                </select>
             </div>
             <div class="treatment-list">
-                <div class="treatment">
-                    <div class="medicine"><span class="medicine-icon">L</span>Losartán · 50 mg</div>
-                    <div class="dose">Comprimidos · stock 24</div>
-                    <div class="status">Disponible</div>
-                    <button class="link" data-detail="Losartán · 50 mg">Detalle</button>
-                </div>
-                <div class="treatment">
-                    <div class="medicine"><span class="medicine-icon" style="background:#fff1d9;color:#be7a10">M</span>Metformina · 850 mg</div>
-                    <div class="dose">Comprimidos · stock 12</div>
-                    <div class="status warning">Bajo stock</div>
-                    <button class="link" data-detail="Metformina · 850 mg">Detalle</button>
-                </div>
+                ${medicineRows}
             </div>
         </section>
         <div class="side">
@@ -259,27 +364,71 @@ function generateMedicamentosContent() {
     `.trim();
 }
 
-function generateAlertasStats() {
-    const activeAlerts = Number(!alertState.doseResolved) + Number(!alertState.stockResolved);
+function generateAllergyStats() {
+    const allergies = patientAllergies.filter(allergy => allergy.email === currentUserEmail);
+    const activeAllergies = allergies.filter(allergy => allergy.active);
+    const medications = activeAllergies.filter(allergy => allergy.type === 'Medicamento').length;
     return `
-        <div class="stat"><label>Alertas activas</label><strong>${String(activeAlerts).padStart(2, '0')} <em style="color:var(--orange)">pendientes</em></strong></div>
-        <div class="stat"><label>Stock bajo</label><strong>${alertState.stockResolved ? '00' : '01'} <em>medicamento</em></strong></div>
+        <div class="stat"><label>Alergias registradas</label><strong>${String(allergies.length).padStart(2, '0')} <em>en ficha</em></strong></div>
+        <div class="stat"><label>Medicamentos</label><strong>${String(medications).padStart(2, '0')} <em>contraindicados</em></strong></div>
+    `.trim();
+}
+
+function generateAllergyContent() {
+    const allergies = patientAllergies.filter(allergy => allergy.email === currentUserEmail);
+    const rows = allergies.map(allergy => `
+        <div class="allergy-row" data-allergy-id="${allergy.id}">
+            <div>
+                <b>${allergy.name}</b>
+                <small>${allergy.type} · Severidad ${allergy.severity}</small>
+                <small>Reacción: ${allergy.reaction || 'No especificada'}</small>
+                ${allergy.notes ? `<small>Notas: ${allergy.notes}</small>` : ''}
+            </div>
+        </div>
+    `).join('');
+
+    return `
+        <section class="card institution-card">
+            <div class="card-header">
+                <div><h2>Historial de alergias</h2><p>Medicamentos, alimentos, sustancias y otras condiciones alergénicas</p></div>
+                <button class="primary" data-allergy-action="new">+ Registrar alergia</button>
+            </div>
+            <div class="institution-list">${rows || '<p class="empty-state">No hay alergias registradas.</p>'}</div>
+        </section>
+        <div class="side">
+            <section class="card">
+                <div class="card-header"><div><h2>Control de seguridad</h2><p>Alertas al administrar o registrar medicamentos</p></div></div>
+                <div class="institution-users">
+                    ${getCurrentUserAllergies().length
+                        ? getCurrentUserAllergies().map(allergy => `<div class="week"><span>${allergy.name}</span><b style="color:${allergy.severity === 'Alta' ? 'var(--red)' : 'var(--orange)'}">${allergy.severity}</b></div>`).join('')
+                        : '<p class="empty-state">Sin alertas activas.</p>'}
+                </div>
+            </section>
+        </div>
+    `.trim();
+}
+
+function generateAlertasStats() {
+    const activeAlerts = Number(!alertState.doseResolved);
+    return `
+        <div class="stat"><label>Alertas pendientes</label><strong>${String(activeAlerts).padStart(2, '0')} <em style="color:var(--orange)">por resolver</em></strong></div>
+        <div class="stat"><label>Stock bajo</label><strong>01 <em>medicamento</em></strong></div>
         <div class="stat"><label>Dosis atrasadas</label><strong>${alertState.doseResolved ? '00' : '01'} <em style="color:var(--red)">revisar</em></strong></div>
         <div class="stat"><label>Todo en orden</label><strong>06 <em>reglas</em></strong></div>
     `.trim();
 }
 
 function generateAlertasContent() {
-    const allResolved = alertState.doseResolved && alertState.stockResolved;
+    const doseResolved = alertState.doseResolved;
     return `
         <section class="card">
             <div class="card-header">
                 <div><h2>Centro de alertas</h2><p>Avisos generados por tu seguimiento</p></div>
-                <button class="link" data-action="resolve-all-alerts" ${allResolved ? 'disabled' : ''}>${allResolved ? '✓ Todas resueltas' : 'Marcar todas como leídas'}</button>
+                <button class="link" data-action="go-to-dose-alert" ${doseResolved ? 'disabled' : ''}>${doseResolved ? '✓ Dosis registrada' : 'Ir a dosis pendiente'}</button>
             </div>
             <div class="alert-list">
-                <div class="alert ${alertState.doseResolved ? 'alert-resolved' : ''}" data-alert="dose"><i class="dot ${alertState.doseResolved ? 'green' : 'red'}"></i><div><b>Dosis atrasada</b><small>Metformina 850 mg · no registrada ayer a las 20:00</small></div><button class="link" data-action="resolve-alert" data-alert="dose" ${alertState.doseResolved ? 'disabled' : ''}>${alertState.doseResolved ? '✓ Resuelta' : 'Resolver'}</button></div>
-                <div class="alert ${alertState.stockResolved ? 'alert-resolved' : ''}" data-alert="stock"><i class="dot ${alertState.stockResolved ? 'green' : ''}"></i><div><b>Stock bajo</b><small>Losartán 50 mg · quedan 12 días de tratamiento</small></div><button class="link" data-action="resolve-alert" data-alert="stock" ${alertState.stockResolved ? 'disabled' : ''}>${alertState.stockResolved ? '✓ Resuelta' : 'Revisar'}</button></div>
+                <div class="alert ${doseResolved ? 'alert-resolved' : ''}" data-alert="dose"><i class="dot ${doseResolved ? 'green' : 'red'}"></i><div><b>Dosis atrasada</b><small>${doseResolved ? 'Metformina 850 mg · dosis registrada' : 'Metformina 850 mg · no registrada ayer a las 20:00'}</small></div><button class="link" data-action="resolve-alert" data-alert="dose" ${doseResolved ? 'disabled' : ''}>${doseResolved ? '✓ Resuelta' : 'Resolver'}</button></div>
+                <div class="alert" data-alert="stock"><i class="dot red"></i><div><b>Stock bajo</b><small>Losartán 50 mg · quedan 12 días de tratamiento</small></div></div>
                 <div class="alert"><i class="dot green"></i><div><b>Sin nuevas incidencias</b><small>La sincronización se completó hace 2 horas</small></div></div>
             </div>
         </section>
@@ -289,7 +438,7 @@ function generateAlertasContent() {
                 <div class="weeks">
                     <div class="week"><span>Recordatorios</span><b style="color:var(--green)">Activos</b></div>
                     <div class="week"><span>Stock mínimo</span><b>14 días</b></div>
-                    <div class="week"><span>Vencimiento</span><b>30 días</b></div>
+                    <div class="week"><span>Revisión</span><b>Semanal</b></div>
                 </div>
             </section>
         </div>
@@ -329,118 +478,146 @@ function generateAdminContent() {
     `.trim();
 }
 
-function getPharmacyLowStock() {
-    return pharmacyInventory.filter(item => item.stock <= item.minimum);
+function getPharmacyUsers() {
+    const users = [
+        { name: 'Farmacia Central', email: 'farmaciaa@medcontrol.demo', institutionId: 'farmacia-a', active: true },
+        { name: 'Instituto San Lucas', email: 'farmaciab@medcontrol.demo', institutionId: 'farmacia-b', active: true }
+    ];
+    let associations = {};
+    try {
+        associations = JSON.parse(localStorage.getItem(PHARMACY_ASSIGNMENT_STORAGE_KEY) || '{}');
+    } catch (error) {
+        associations = {};
+    }
+    users.forEach(user => {
+        if (associations[user.email]) user.institutionId = associations[user.email];
+    });
+    try {
+        const saved = JSON.parse(localStorage.getItem('medcontrol-users') || '[]');
+        saved.filter(account => account.role === 'farmacia').forEach(account => {
+            users.push({
+                name: account.name,
+                email: account.email,
+                institutionId: account.institutionId || '',
+                active: account.active !== false
+            });
+        });
+    } catch (error) {
+        console.warn('No se pudieron cargar los usuarios de farmacia.', error);
+    }
+    return users;
 }
 
-function generatePharmacyStats() {
-    const totalUnits = pharmacyInventory.reduce((total, item) => total + item.stock, 0);
-    const lowStock = getPharmacyLowStock().length;
-
+function generateInstitutionStats() {
+    const active = institutions.filter(item => item.active).length;
+    const inactive = institutions.length - active;
+    const pharmacyUsers = getPharmacyUsers();
     return `
-        <div class="stat"><label>Unidades disponibles</label><strong>${totalUnits} <em>en inventario</em></strong></div>
-        <div class="stat"><label>Stock bajo</label><strong>${String(lowStock).padStart(2, '0')} <em style="color:var(--orange)">medicamentos</em></strong></div>
-        <div class="stat"><label>Estado</label><strong>Estable <em>sin incidencias</em></strong></div>
-        <div class="stat"><label>Movimientos hoy</label><strong>${pharmacyMovements.received + pharmacyMovements.dispensed} <em>registrados</em></strong></div>
+        <div class="stat"><label>Instituciones</label><strong>${String(institutions.length).padStart(2, '0')} <em>registradas</em></strong></div>
+        <div class="stat"><label>Activas</label><strong>${String(active).padStart(2, '0')} <em>habilitadas</em></strong></div>
+        <div class="stat"><label>Inactivas</label><strong>${String(inactive).padStart(2, '0')} <em>deshabilitadas</em></strong></div>
+        <div class="stat"><label>Usuarios FARMACIA</label><strong>${String(pharmacyUsers.length).padStart(2, '0')} <em>asociados</em></strong></div>
     `.trim();
 }
 
-function generatePharmacyContent() {
-    const lowStock = getPharmacyLowStock();
+function generateInstitutionContent() {
+    const institutionRows = institutions.map(institution => {
+        const users = getPharmacyUsers().filter(user => user.institutionId === institution.id);
+        const lots = inventoryLots.filter(lot => lot.institutionId === institution.id);
+        return `
+            <div class="institution-row" data-institution-id="${institution.id}">
+                <div>
+                    <b>${institution.name}</b>
+                    <small>${institution.type} · ${institution.address}</small>
+                    <small>${institution.phone} · ${institution.email}</small>
+                    <small>${users.length} usuario(s) FARMACIA · ${lots.length} lote(s)</small>
+                </div>
+                <span class="status ${institution.active ? '' : 'inactive'}">${institution.active ? 'Activa' : 'Inactiva'}</span>
+                <div class="institution-actions">
+                    <button class="link" data-institution-action="edit" data-institution-id="${institution.id}">Editar</button>
+                    <button class="link" data-institution-action="toggle" data-institution-id="${institution.id}">${institution.active ? 'Desactivar' : 'Activar'}</button>
+                    <button class="link" data-institution-action="inventory" data-institution-id="${institution.id}">Inventario</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const userRows = getPharmacyUsers().map(user => `
+        <div class="institution-user">
+            <div><b>${user.name}</b><small>${user.email}</small></div>
+            <select class="field" data-user-assignment="${user.email}" aria-label="Institución de ${user.email}">
+                <option value="">Sin institución</option>
+                ${institutions.map(item => `<option value="${item.id}" ${item.id === user.institutionId ? 'selected' : ''}>${item.name}</option>`).join('')}
+            </select>
+        </div>
+    `).join('');
 
     return `
-        <section class="card">
+        <section class="card institution-card">
             <div class="card-header">
-                <div><h2>Estado del inventario</h2><p>Revisión de existencias y stock disponible</p></div>
+                <div><h2>Instituciones registradas</h2><p>Datos, estado, usuarios e inventarios asociados</p></div>
+                <button class="primary" data-institution-action="new">+ Nueva institución</button>
             </div>
-            <div class="alert-list">
-                ${lowStock.length
-                    ? lowStock.map(item => `<div class="alert"><i class="dot red"></i><div><b>${item.name} · stock bajo</b><small>${item.stock} unidades disponibles · mínimo ${item.minimum}</small></div></div>`).join('')
-                    : '<div class="alert"><i class="dot green"></i><div><b>Stock suficiente</b><small>No hay medicamentos bajo el mínimo.</small></div></div>'}
-                <div class="alert"><i class="dot green"></i><div><b>Inventario estable</b><small>No hay incidencias de stock pendientes.</small></div></div>
-            </div>
+            <div class="institution-list">${institutionRows}</div>
         </section>
         <div class="side">
             <section class="card">
-                <div class="card-header"><div><h2>Operaciones</h2><p>Accesos rápidos de farmacia</p></div></div>
-                <div class="actions pharmacy-actions">
-                    <button class="primary" data-action="navigate" data-view="Inventario">Gestionar inventario</button>
-                    <button class="link" data-action="navigate" data-view="Dispensación">Registrar dispensación</button>
-                </div>
-            </section>
-            <section class="card">
-                <div class="card-header"><div><h2>Movimientos de hoy</h2><p>Actividad de esta sesión de demostración</p></div></div>
-                <div class="weeks">
-                    <div class="week"><span>Entradas registradas</span><b>${pharmacyMovements.received} unidades</b></div>
-                    <div class="week"><span>Unidades dispensadas</span><b>${pharmacyMovements.dispensed} unidades</b></div>
-                </div>
+                <div class="card-header"><div><h2>Usuarios FARMACIA</h2><p>Gestión de institución asociada</p></div></div>
+                <div class="institution-users">${userRows}</div>
             </section>
         </div>
     `.trim();
 }
 
-function generatePharmacyInventoryContent() {
+function generateInventoryStats(institutionId = (currentRole === 'administrador' ? selectedInventoryInstitutionId : pharmacyInstitutionId)) {
+    const institutionLots = inventoryLots.filter(lot => lot.institutionId === institutionId);
+    const stock = institutionLots.reduce((total, lot) => total + Number(lot.stock || 0), 0);
+    const expired = institutionLots.filter(lot => new Date(`${lot.expiry}T23:59:59`) < new Date()).length;
     return `
-        <section class="card">
-            <div class="card-header">
-                <div><h2>Existencias</h2><p>Registra entradas de medicamentos y revisa el stock disponible</p></div>
-            </div>
-            <div class="treatment-list">
-                ${pharmacyInventory.map(item => `
-                    <div class="treatment pharmacy-inventory-row">
-                        <div class="medicine"><span class="medicine-icon">${item.name.charAt(0)}</span>${item.name}</div>
-                        <div class="dose">${item.form} · ${item.stock} unidades</div>
-                        <div class="status ${item.stock <= item.minimum ? 'warning' : ''}">${item.stock <= item.minimum ? 'Bajo stock' : 'Disponible'}</div>
-                        <div class="pharmacy-restock">
-                            <label>Entrada
-                                <input class="field" type="number" min="1" step="1" value="10" aria-label="Unidades para reponer ${item.name}">
-                            </label>
-                            <button class="primary" data-action="restock" data-medication="${item.id}">Reponer</button>
+        <div class="stat"><label>Lotes registrados</label><strong>${String(institutionLots.length).padStart(2, '0')} <em>lotes</em></strong></div>
+        <div class="stat"><label>Stock total</label><strong>${stock} <em>unidades</em></strong></div>
+        <div class="stat"><label>Lotes vencidos</label><strong>${String(expired).padStart(2, '0')} <em style="color:var(--red)">revisar</em></strong></div>
+        <div class="stat"><label>Administración</label><strong>Local <em>por institución</em></strong></div>
+    `.trim();
+}
+
+function generateInventoryContent(institutionId = (currentRole === 'administrador' ? selectedInventoryInstitutionId : pharmacyInstitutionId)) {
+    const institution = institutions.find(item => item.id === institutionId);
+    if (!institution) {
+        return `<section class="card"><div class="card-header"><div><h2>Sin institución asociada</h2><p>Solicita al administrador la asignación de una institución.</p></div></div></section>`;
+    }
+
+    const rows = inventoryLots
+        .filter(lot => lot.institutionId === institutionId)
+        .map(lot => {
+            const expired = new Date(`${lot.expiry}T23:59:59`) < new Date();
+            return `
+                <div class="institution-row inventory-row" data-lot-id="${lot.id}">
+                    <div><b>${lot.medicine}</b><small>Lote ${lot.lot} · vence ${formatExpiryDate(lot.expiry)}</small></div>
+                    <span class="status ${expired ? 'expired' : ''}">${expired ? 'Vencido' : `${lot.stock} unidades`}</span>
+                    ${currentRole === 'farmacia' ? `
+                        <div class="institution-actions">
+                            <button class="link" data-lot-action="edit" data-lot-id="${lot.id}">Editar</button>
+                            <button class="link" data-lot-action="delete" data-lot-id="${lot.id}">Eliminar</button>
                         </div>
-                    </div>
-                `).join('')}
-            </div>
-            <p class="pharmacy-feedback ${pharmacyNoticeType === 'error' ? 'error' : ''}" role="status" aria-live="polite">${pharmacyNotice}</p>
-        </section>
-        <div class="side">
-            <section class="card">
-                <div class="card-header"><div><h2>Mínimos de inventario</h2><p>Umbral para alertas de reposición</p></div></div>
-                <div class="weeks">
-                    ${pharmacyInventory.map(item => `<div class="week"><span>${item.name}</span><b>${item.minimum} unidades</b></div>`).join('')}
+                    ` : `<span class="status">${lot.stock} unidades</span>`}
                 </div>
-            </section>
-        </div>
-    `.trim();
-}
+            `;
+        }).join('');
 
-function generatePharmacyDispensingContent() {
     return `
-        <section class="card">
+        <section class="card institution-card">
             <div class="card-header">
-                <div><h2>Nueva salida de inventario</h2><p>Selecciona el medicamento y registra las unidades dispensadas</p></div>
+                <div><h2>${institution.name}</h2><p>${institution.type} · Inventario exclusivo</p></div>
+                ${currentRole === 'farmacia' ? '<button class="primary" data-lot-action="new">+ Nuevo lote</button>' : ''}
             </div>
-            <form class="pharmacy-dispense-form" data-form="dispense">
-                <label>Medicamento
-                    <select class="field" id="pharmacy-medication" name="medication" required>
-                        ${pharmacyInventory.map(item => `<option value="${item.id}" ${item.stock === 0 ? 'disabled' : ''}>${item.name} · ${item.stock} disponibles</option>`).join('')}
-                    </select>
-                </label>
-                <label>Unidades a dispensar
-                    <input class="field" id="pharmacy-quantity" name="quantity" type="number" min="1" max="${pharmacyInventory.find(item => item.stock > 0)?.stock || 0}" step="1" value="1" required>
-                </label>
-                <button class="primary" type="submit" ${pharmacyInventory.every(item => item.stock === 0) ? 'disabled' : ''}>Registrar salida</button>
-                <p class="pharmacy-feedback ${pharmacyNoticeType === 'error' ? 'error' : ''}" id="pharmacy-feedback" role="status" aria-live="polite">${pharmacyNotice}</p>
-            </form>
+            <div class="institution-list">${rows || '<p class="empty-state">No hay lotes registrados para esta institución.</p>'}</div>
         </section>
-        <div class="side">
-            <section class="card">
-                <div class="card-header"><div><h2>Resumen de movimientos</h2><p>Movimientos realizados en esta sesión</p></div></div>
-                <div class="weeks">
-                    <div class="week"><span>Entradas</span><b>${pharmacyMovements.received} unidades</b></div>
-                    <div class="week"><span>Salidas dispensadas</span><b>${pharmacyMovements.dispensed} unidades</b></div>
-                </div>
-            </section>
-        </div>
+        ${currentRole === 'administrador' ? `
+            <div class="side"><section class="card"><div class="card-header"><div><h2>Instituciones</h2><p>Seleccione un inventario</p></div></div><div class="institution-users">
+                ${institutions.map(item => `<button class="link institution-inventory-link" data-institution-inventory="${item.id}">${item.name}</button>`).join('')}
+            </div></section></div>
+        ` : ''}
     `.trim();
 }
 
@@ -461,21 +638,17 @@ const PANEL_CONTENT = {
         stats: generateAlertasStats(),
         content: generateAlertasContent()
     },
+    'Alergias': {
+        stats: generateAllergyStats(),
+        content: generateAllergyContent()
+    },
     'Administración': {
         stats: generateAdminStats(),
         content: generateAdminContent()
     },
-    'Farmacia': {
-        stats: generatePharmacyStats(),
-        content: generatePharmacyContent()
-    },
-    'Inventario': {
-        stats: generatePharmacyStats(),
-        content: generatePharmacyInventoryContent()
-    },
-    'Dispensación': {
-        stats: generatePharmacyStats(),
-        content: generatePharmacyDispensingContent()
+    'Instituciones': {
+        stats: generateInstitutionStats(),
+        content: generateInstitutionContent()
     }
 };
 
@@ -490,10 +663,12 @@ const ORIGINAL_STATE = {
  * @param {string} viewName - Nombre de la sección
  */
 function updateView(viewName) {
-    if (!ROLE_VIEWS[currentRole]?.includes(viewName)) return false;
+    if (currentRole === 'administrador' && !['Administración', 'Instituciones', 'Inventario farmacia'].includes(viewName)) return;
+    if (currentRole === 'farmacia' && viewName !== 'Inventario farmacia') return;
+    if (currentRole === 'usuario' && ['Administración', 'Instituciones', 'Inventario farmacia'].includes(viewName)) return;
 
     currentView = viewName;
-    DOM.content.grid.classList.toggle('pharmacy-inventory', viewName === 'Inventario');
+    DOM.content.stats.classList.toggle('allergy-stats', viewName === 'Alergias');
 
     // Actualizar encabezado de navegación
     DOM.header.crumb.innerHTML = `MEDCONTROL / <strong>${viewName.toUpperCase()}</strong>`;
@@ -508,49 +683,47 @@ function updateView(viewName) {
         DOM.content.grid.innerHTML = ORIGINAL_STATE.content;
         updateSummaryDoseUI();
         updateSummaryAlertUI();
+    } else if (viewName === 'Mis tratamientos') {
+        DOM.content.stats.innerHTML = generateTreatmentsStats();
+        DOM.content.grid.innerHTML = generateTreatmentsContent();
     } else if (viewName === 'Dosis') {
         DOM.content.stats.innerHTML = generateDosisStats();
         DOM.content.grid.innerHTML = generateDosisContent();
     } else if (viewName === 'Alertas') {
         DOM.content.stats.innerHTML = generateAlertasStats();
         DOM.content.grid.innerHTML = generateAlertasContent();
-    } else if (viewName === 'Farmacia' || viewName === 'Inventario' || viewName === 'Dispensación') {
-        DOM.content.stats.innerHTML = generatePharmacyStats();
-        DOM.content.grid.innerHTML = viewName === 'Farmacia'
-            ? generatePharmacyContent()
-            : viewName === 'Inventario'
-                ? generatePharmacyInventoryContent()
-                : generatePharmacyDispensingContent();
+    } else if (viewName === 'Alergias') {
+        DOM.content.stats.innerHTML = generateAllergyStats();
+        DOM.content.grid.innerHTML = generateAllergyContent();
+    } else if (viewName === 'Medicamentos') {
+        DOM.content.stats.innerHTML = generateMedicamentosStats();
+        DOM.content.grid.innerHTML = generateMedicamentosContent();
+    } else if (viewName === 'Instituciones') {
+        DOM.content.stats.innerHTML = generateInstitutionStats();
+        DOM.content.grid.innerHTML = generateInstitutionContent();
+    } else if (viewName === 'Inventario farmacia') {
+        if (currentRole === 'administrador' && !selectedInventoryInstitutionId) {
+            selectedInventoryInstitutionId = institutions[0]?.id || null;
+        }
+        DOM.content.stats.innerHTML = generateInventoryStats();
+        DOM.content.grid.innerHTML = generateInventoryContent();
     } else {
         DOM.content.stats.innerHTML = PANEL_CONTENT[viewName].stats;
         DOM.content.grid.innerHTML = PANEL_CONTENT[viewName].content;
     }
 
-    setupAlertActions();
-    return true;
-}
-
-function setupAlertActions() {
-    const resolveAllButton = DOM.content.grid.querySelector('[data-action="resolve-all-alerts"]');
-    if (resolveAllButton) {
-        resolveAllButton.addEventListener('click', resolveAllAlerts);
-    }
-
-    DOM.content.grid.querySelectorAll('[data-action="resolve-alert"]').forEach(button => {
-        button.addEventListener('click', () => resolveAlert(button.dataset.alert));
-    });
 }
 
 function updateSummaryAlertUI() {
     const alertCount = document.querySelector('#summary-alert-count');
     if (alertCount) {
-        const activeAlerts = Number(!alertState.doseResolved) + Number(!alertState.stockResolved);
+        const activeAlerts = Number(!alertState.doseResolved);
         alertCount.innerHTML = `${String(activeAlerts).padStart(2, '0')} <em style="color:var(--orange)">${activeAlerts ? 'revisar' : 'resueltas'}</em>`;
     }
 
     [
         { id: 'dose', resolved: alertState.doseResolved },
-        { id: 'stock', resolved: alertState.stockResolved }
+        { id: 'stock', resolved: false }
     ].forEach(({ id, resolved }) => {
         const alert = document.querySelector(`[data-summary-alert="${id}"]`);
         if (!alert) return;
@@ -578,7 +751,7 @@ function updateSummaryDoseUI() {
 
     const status = document.querySelector('.treatment [data-dose-status="Metformina"]');
     if (status) {
-        status.textContent = dailyDoses.metforminTaken ? 'Tomada hoy' : 'Pendiente';
+        status.textContent = dailyDoses.metforminTaken ? 'Tomada' : 'Pendiente';
         status.classList.toggle('warning', !dailyDoses.metforminTaken);
     }
 
@@ -594,25 +767,49 @@ function registerScheduledDose() {
 
     dailyDoses.metforminTaken = true;
     dailyDoses.taken += 1;
+    alertState.doseResolved = true;
     updateView(currentView);
+    refreshNotificationPanel();
 }
 
 function resolveAlert(alertId) {
-    if (alertId === 'dose') {
-        alertState.doseResolved = true;
-    } else if (alertId === 'stock') {
-        alertState.stockResolved = true;
-    }
-
-    updateView(currentView);
-    refreshNotificationPanel();
+    if (alertId !== 'dose') return;
+    navigateToView('Dosis');
 }
 
-function resolveAllAlerts() {
-    alertState.doseResolved = true;
-    alertState.stockResolved = true;
-    updateView(currentView);
-    refreshNotificationPanel();
+function navigateToView(viewName) {
+    const navItem = Array.from(DOM.nav.items).find(item => item.dataset.view === viewName);
+    if (!navItem || navItem.hidden) return;
+
+    DOM.nav.items.forEach(item => item.classList.remove('active'));
+    navItem.classList.add('active');
+    updateView(viewName);
+}
+
+function createRegistrationAllergyRow() {
+    const row = document.createElement('div');
+    row.className = 'register-allergy-row';
+    row.innerHTML = `
+        <label>Alérgeno<input name="allergy-name" type="text" placeholder="Ej: penicilina, látex o maní" required></label>
+        <label>Tipo
+            <select name="allergy-type" required>
+                <option value="Medicamento">Medicamento</option>
+                <option value="Alimento">Alimento</option>
+                <option value="Sustancia">Sustancia</option>
+                <option value="Otro">Otro</option>
+            </select>
+        </label>
+        <label>Severidad
+            <select name="allergy-severity" required>
+                <option value="Leve">Leve</option>
+                <option value="Media" selected>Media</option>
+                <option value="Alta">Alta</option>
+            </select>
+        </label>
+        <label>Reacción o síntomas<textarea name="allergy-reaction" rows="2" placeholder="Opcional"></textarea></label>
+        <button class="link" data-remove-registration-allergy type="button">Quitar alergia</button>
+    `;
+    return row;
 }
 
 function refreshNotificationPanel() {
@@ -628,46 +825,56 @@ function refreshNotificationPanel() {
 function setupNavigation() {
     DOM.nav.items.forEach(item => {
         item.addEventListener('click', () => {
-            const viewName = item.dataset.view;
-            if (!updateView(viewName)) return;
-
+            // Actualizar estado activo
             DOM.nav.items.forEach(nav => nav.classList.remove('active'));
             item.classList.add('active');
+            
+            // Actualizar vista
+            const viewName = item.dataset.view;
+            updateView(viewName);
         });
     });
 }
 
-function showApplication(role, userName = null) {
+function showApplication(role, userName = null, institutionId = null, userEmail = null) {
     currentRole = role;
+    currentUserEmail = role === 'usuario' ? userEmail : null;
+    pharmacyInstitutionId = role === 'farmacia'
+        ? institutionId || null
+        : pharmacyInstitutionId;
     DOM.header.utilityPanel.hidden = true;
     DOM.header.utilityPanel.replaceChildren();
+    hideMedicineDetailTooltip();
     delete DOM.header.utilityPanel.dataset.type;
     DOM.login.screen.hidden = true;
     document.querySelector('#app').hidden = false;
     DOM.nav.items.forEach(item => {
-        const itemRole = item.dataset.role;
-        item.hidden = itemRole === 'admin'
-            ? role !== 'administrador'
-            : itemRole !== role;
+        if (role === 'administrador') {
+            item.hidden = !item.dataset.role?.includes('admin');
+        } else if (role === 'farmacia') {
+            item.hidden = !item.dataset.role?.includes('farmacia');
+        } else {
+            item.hidden = item.dataset.role !== undefined;
+        }
     });
     const profileName = role === 'administrador'
         ? 'Administrador'
         : role === 'farmacia'
-            ? 'Equipo de farmacia'
-            : userName || 'Juan Carlos';
-    DOM.login.profileAvatar.textContent = role === 'administrador'
-        ? 'AD'
-        : role === 'farmacia'
-            ? 'FA'
-            : profileName.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
+            ? (userName || 'Usuario FARMACIA')
+            : (userName || 'Juan Carlos');
+    DOM.login.profileAvatar.textContent = profileName.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
     DOM.login.profileName.textContent = profileName;
     DOM.login.profileRole.textContent = role === 'administrador'
         ? 'Administrador'
         : role === 'farmacia'
-            ? 'Farmacia'
+            ? 'FARMACIA'
             : 'Usuario';
 
-    const initialView = ROLE_VIEWS[role]?.[0];
+    const initialView = role === 'administrador'
+        ? 'Administración'
+        : role === 'farmacia'
+            ? 'Inventario farmacia'
+            : 'Resumen';
     const initialNav = document.querySelector(`.nav[data-view="${initialView}"]`);
     if (initialNav) {
         initialNav.click();
@@ -678,7 +885,8 @@ function setupLogin() {
     const demoAccounts = {
         'usuario@medcontrol.demo': { password: 'usuario123', role: 'usuario', name: 'Juan Carlos' },
         'admin@medcontrol.demo': { password: 'admin123', role: 'administrador' },
-        'farmacia@medcontrol.demo': { password: 'farmacia123', role: 'farmacia' }
+        'farmaciaa@medcontrol.demo': { password: 'farmacia123', role: 'farmacia', name: 'Farmacia Central', institutionId: 'farmacia-a' },
+        'farmaciab@medcontrol.demo': { password: 'farmacia123', role: 'farmacia', name: 'Instituto San Lucas', institutionId: 'farmacia-b' }
     };
 
     const readRegisteredAccounts = () => {
@@ -692,12 +900,23 @@ function setupLogin() {
         return accounts;
     };
 
-    const normalizeEmail = value => value.trim().toLowerCase();
-    const normalizeRut = value => value.replace(/[^0-9k]/gi, '').toUpperCase();
-
     const showLoginError = (element, message) => {
         element.textContent = message;
         element.hidden = false;
+    };
+    const registrationAllergyFields = DOM.login.registerForm.querySelector('#register-allergy-fields');
+    const registrationAllergyList = DOM.login.registerForm.querySelector('#register-allergy-list');
+    const addRegistrationAllergyButton = DOM.login.registerForm.querySelector('#add-register-allergy');
+
+    const updateRegistrationAllergyFields = () => {
+        const hasAllergies = DOM.login.registerForm.querySelector('input[name="allergies-known"]:checked')?.value === 'yes';
+        registrationAllergyFields.hidden = !hasAllergies;
+        registrationAllergyFields.querySelectorAll('input, select, textarea, button').forEach(control => {
+            control.disabled = !hasAllergies;
+        });
+        if (hasAllergies && registrationAllergyList.childElementCount === 0) {
+            registrationAllergyList.appendChild(createRegistrationAllergyRow());
+        }
     };
 
     const formatPhone = value => {
@@ -740,6 +959,20 @@ function setupLogin() {
         DOM.login.registerError.hidden = true;
     });
 
+    DOM.login.registerForm.querySelectorAll('input[name="allergies-known"]').forEach(radio => {
+        radio.addEventListener('change', updateRegistrationAllergyFields);
+    });
+    addRegistrationAllergyButton.addEventListener('click', () => {
+        registrationAllergyList.appendChild(createRegistrationAllergyRow());
+    });
+    registrationAllergyList.addEventListener('click', event => {
+        if (!event.target.closest('[data-remove-registration-allergy]')) return;
+        event.target.closest('.register-allergy-row').remove();
+        if (registrationAllergyList.childElementCount === 0) {
+            registrationAllergyList.appendChild(createRegistrationAllergyRow());
+        }
+    });
+
     DOM.login.loginToggle.addEventListener('click', showLoginForm);
     DOM.login.registerPhone.addEventListener('blur', () => {
         const formattedPhone = formatPhone(DOM.login.registerPhone.value);
@@ -756,12 +989,12 @@ function setupLogin() {
     DOM.login.form.addEventListener('submit', event => {
         event.preventDefault();
 
-        const email = normalizeEmail(DOM.login.email.value);
+        const email = DOM.login.email.value.trim().toLowerCase();
         const password = DOM.login.password.value;
         let account = demoAccounts[email];
 
         try {
-            const registeredAccount = readRegisteredAccounts().find(item => normalizeEmail(item.email || '') === email);
+            const registeredAccount = readRegisteredAccounts().find(item => item.email === email);
             if (!account && registeredAccount) {
                 account = { ...registeredAccount, role: 'usuario' };
             }
@@ -777,18 +1010,40 @@ function setupLogin() {
 
         DOM.login.error.hidden = true;
         DOM.login.password.value = '';
-        showApplication(account.role, account.name);
+        const pharmacyUser = account.role === 'farmacia'
+            ? getPharmacyUsers().find(user => user.email === email)
+            : null;
+        showApplication(account.role, account.name, pharmacyUser?.institutionId || account.institutionId, email);
     });
 
     DOM.login.registerForm.addEventListener('submit', event => {
         event.preventDefault();
 
         const name = DOM.login.registerName.value.trim();
-        const email = normalizeEmail(DOM.login.registerEmail.value);
+        const email = DOM.login.registerEmail.value.trim().toLowerCase();
         const phone = formatPhone(DOM.login.registerPhone.value);
         const rut = formatRut(DOM.login.registerRut.value);
         const password = DOM.login.registerPassword.value;
         const passwordConfirm = DOM.login.registerPasswordConfirm.value;
+        const allergyChoice = DOM.login.registerForm.querySelector('input[name="allergies-known"]:checked');
+
+        if (!allergyChoice) {
+            showLoginError(DOM.login.registerError, 'Indica si tienes alergias conocidas.');
+            return;
+        }
+
+        const newAllergies = allergyChoice.value === 'yes'
+            ? Array.from(registrationAllergyList.querySelectorAll('.register-allergy-row')).map((row, index) => ({
+                id: `allergy-${Date.now()}-${index}`,
+                email,
+                name: row.querySelector('[name="allergy-name"]').value.trim(),
+                type: row.querySelector('[name="allergy-type"]').value,
+                severity: row.querySelector('[name="allergy-severity"]').value,
+                reaction: row.querySelector('[name="allergy-reaction"]').value.trim(),
+                notes: '',
+                active: true
+            }))
+            : [];
 
         if (!name) {
             showLoginError(DOM.login.registerError, 'Ingresa tu nombre completo.');
@@ -817,27 +1072,29 @@ function setupLogin() {
 
         try {
             const accounts = readRegisteredAccounts();
-            const rutKey = normalizeRut(rut);
-            if (accounts.some(account =>
-                normalizeEmail(account.email || '') === email ||
-                (account.rut && normalizeRut(account.rut) === rutKey)
-            )) {
-                showLoginError(DOM.login.registerError, 'Ya existe una cuenta con esos datos. Inicia sesión con tu correo y contraseña.');
+            if (accounts.some(account => account.email === email)) {
+                showLoginError(DOM.login.registerError, 'Ya existe una cuenta registrada con ese correo.');
                 return;
             }
 
             DOM.login.registerPhone.value = phone;
             DOM.login.registerRut.value = rut;
-            accounts.push({ name, email, phone, rut, password });
+            accounts.push({ name, email, phone, rut, password, allergiesKnown: allergyChoice.value === 'yes' });
             localStorage.setItem('medcontrol-users', JSON.stringify(accounts));
+            if (newAllergies.length) {
+                patientAllergies.push(...newAllergies);
+                saveAllergies();
+            }
         } catch (error) {
             showLoginError(DOM.login.registerError, `No se pudo guardar la cuenta: ${error.message}`);
             return;
         }
 
         DOM.login.registerForm.reset();
+        registrationAllergyList.replaceChildren();
+        updateRegistrationAllergyFields();
         DOM.login.registerError.hidden = true;
-        showApplication('usuario', name);
+        showApplication('usuario', name, null, email);
     });
 
     DOM.login.form.addEventListener('input', () => {
@@ -846,8 +1103,12 @@ function setupLogin() {
 
     DOM.login.logoutButton.addEventListener('click', () => {
         currentRole = null;
+        currentUserEmail = null;
+        pharmacyInstitutionId = null;
+        selectedInventoryInstitutionId = null;
         DOM.header.utilityPanel.hidden = true;
         DOM.header.utilityPanel.replaceChildren();
+        hideMedicineDetailTooltip();
         delete DOM.header.utilityPanel.dataset.type;
         DOM.login.form.reset();
         DOM.login.registerForm.reset();
@@ -867,7 +1128,7 @@ function toggleUtilityPanel(type) {
     const { utilityPanel } = DOM.header;
     
     if (!utilityPanel) return; // Salir si el panel no existe
-    if (type === 'notifications' && currentRole !== 'usuario' && currentRole !== 'administrador' && currentRole !== 'farmacia') return;
+    if (type === 'notifications' && currentRole !== 'usuario' && currentRole !== 'administrador') return;
     
     const isSamePanel = !utilityPanel.hidden && utilityPanel.dataset.type === type;
     
@@ -901,7 +1162,8 @@ function setupUtilityPanel() {
     if (utilityPanel) {
         // Cerrar panel al hacer click fuera
         document.addEventListener('click', event => {
-            if (!utilityPanel.hidden && !utilityPanel.contains(event.target) && !event.target.closest('.icon-button')) {
+            const openedMedicineDetail = event.target.closest('[data-detail], #medicine-detail-tooltip');
+            if (!utilityPanel.hidden && !utilityPanel.contains(event.target) && !event.target.closest('.icon-button') && !openedMedicineDetail) {
                 utilityPanel.hidden = true;
             }
         });
@@ -909,98 +1171,80 @@ function setupUtilityPanel() {
 }
 
 function renderMedicineDetail(detailName) {
-    const details = {
-        'Losartán · 50 mg': {
-            title: 'Losartán 50 mg',
-            lines: [
-                '<b>Presentación</b><br><small>Comprimidos · 28 unidades</small>',
-                '<b>Indicaciones</b><br><small>Hipertensión arterial y control del riesgo cardiovascular</small>',
-                '<b>Horario</b><br><small>08:00 · 1 comprimido cada 24 h</small>',
-                '<b>Stock</b><br><small>24 unidades disponibles</small>'
-            ]
-        },
-        'Metformina · 850 mg': {
-            title: 'Metformina 850 mg',
-            lines: [
-                '<b>Presentación</b><br><small>Comprimidos · 60 unidades</small>',
-                '<b>Indicaciones</b><br><small>Control de glicemia en diabetes tipo 2</small>',
-                '<b>Horario</b><br><small>20:00 · 1 comprimido cada 24 h</small>',
-                '<b>Stock</b><br><small>12 unidades disponibles</small>'
-            ]
-        },
-    };
-
-    const detail = details[detailName] || {
-        title: detailName || 'Detalle',
-        lines: ['<b>Información</b><br><small>Sin datos adicionales</small>']
-    };
+    const medicine = medicines.find(item => `${item.name} · ${item.dose}` === detailName);
+    if (!medicine) {
+        return `<h3>${detailName || 'Detalle'}</h3><p><b>Información</b><br><small>Sin datos adicionales</small></p>`;
+    }
+    const status = getMedicineStatus(medicine);
+    const statusDescription = status === 'Activo'
+        ? 'Disponible y habilitado para su gestión'
+        : status === 'Vencido'
+            ? 'No disponible: la fecha de vencimiento ya pasó'
+            : 'No disponible o deshabilitado';
+    const matchingAllergy = getCurrentUserAllergies().find(allergy =>
+        allergy.type === 'Medicamento' &&
+        medicine.name.toLowerCase().includes(allergy.name.toLowerCase())
+    );
 
     return `
-        <h3>${detail.title}</h3>
-        ${detail.lines.map(item => `<p>${item}</p>`).join('')}
+        <h3>${medicine.name} ${medicine.dose}</h3>
+        <p><b>Presentación</b><br><small>${medicine.form} · ${medicine.stock} unidades</small></p>
+        <p><b>Estado</b><br><small>${status} · ${statusDescription}</small></p>
+        <p><b>Fecha de vencimiento</b><br><small>${formatExpiryDate(medicine.expiry)}</small></p>
+        <p><b>Stock</b><br><small>${medicine.stock} unidades disponibles</small></p>
+        ${matchingAllergy ? `<p><b>Alerta de alergia</b><br><small style="color:var(--red)">Contraindicación: ${matchingAllergy.name}. Reacción registrada: ${matchingAllergy.reaction || 'No especificada'}.</small></p>` : ''}
     `;
 }
 
-function handlePharmacyRestock(button) {
-    if (currentRole !== 'farmacia') return;
-
-    const item = pharmacyInventory.find(medicine => medicine.id === button.dataset.medication);
-    const quantityInput = button.closest('.pharmacy-inventory-row')?.querySelector('input[type="number"]');
-    const quantity = Number(quantityInput?.value);
-    if (!item || !Number.isSafeInteger(quantity) || quantity <= 0) {
-        pharmacyNotice = 'Ingresa una cantidad válida de unidades para reponer.';
-        pharmacyNoticeType = 'error';
-        updateView(currentView);
-        return;
-    }
-
-    item.stock += quantity;
-    pharmacyMovements.received += quantity;
-    pharmacyNotice = `Entrada registrada: ${quantity} unidades de ${item.name}.`;
-    pharmacyNoticeType = 'success';
-    updateView(currentView);
+function renderInstitutionForm(institution = null) {
+    return `
+        <h3>${institution ? 'Editar institución' : 'Nueva institución'}</h3>
+        <form class="institution-form" data-institution-form="${institution?.id || ''}">
+            <label>Nombre<input name="name" value="${institution?.name || ''}" required></label>
+            <label>Tipo<select name="type"><option ${institution?.type === 'Farmacia' ? 'selected' : ''}>Farmacia</option><option ${institution?.type === 'Institución de salud' ? 'selected' : ''}>Institución de salud</option></select></label>
+            <label>Dirección<input name="address" value="${institution?.address || ''}" required></label>
+            <label>Teléfono<input name="phone" value="${institution?.phone || ''}" required></label>
+            <label>Correo electrónico<input name="email" type="email" value="${institution?.email || ''}" required></label>
+            <label>Estado<select name="active"><option value="true" ${institution?.active !== false ? 'selected' : ''}>Activa</option><option value="false" ${institution?.active === false ? 'selected' : ''}>Inactiva</option></select></label>
+            <button class="primary" type="submit">Guardar</button>
+        </form>
+    `;
 }
 
-function handlePharmacyDispensingSubmit(event) {
-    const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.dataset.form !== 'dispense') return;
-    event.preventDefault();
-    if (currentRole !== 'farmacia') return;
-
-    const item = pharmacyInventory.find(medicine => medicine.id === form.querySelector('#pharmacy-medication').value);
-    const quantity = Number(form.querySelector('#pharmacy-quantity').value);
-    if (!item || !Number.isSafeInteger(quantity) || quantity <= 0) {
-        pharmacyNotice = 'Ingresa una cantidad válida para dispensar.';
-        pharmacyNoticeType = 'error';
-        updateView(currentView);
-        return;
-    }
-    if (quantity > item.stock) {
-        pharmacyNotice = `Stock insuficiente: quedan ${item.stock} unidades de ${item.name}.`;
-        pharmacyNoticeType = 'error';
-        const feedback = form.querySelector('#pharmacy-feedback');
-        feedback.textContent = pharmacyNotice;
-        feedback.classList.add('error');
-        return;
-    }
-
-    item.stock -= quantity;
-    pharmacyMovements.dispensed += quantity;
-    pharmacyNotice = `Salida registrada: ${quantity} unidades de ${item.name}.`;
-    pharmacyNoticeType = 'success';
-    updateView(currentView);
+function renderLotForm(lot = null) {
+    const institutionId = currentRole === 'administrador' ? selectedInventoryInstitutionId : pharmacyInstitutionId;
+    return `
+        <h3>${lot ? 'Editar lote' : 'Nuevo lote'}</h3>
+        <form class="institution-form" data-lot-form="${lot?.id || ''}" data-institution-id="${institutionId || ''}">
+            <label>Medicamento<input name="medicine" value="${lot?.medicine || ''}" required></label>
+            <label>Lote<input name="lot" value="${lot?.lot || ''}" required></label>
+            <label>Stock<input name="stock" type="number" min="0" value="${lot?.stock ?? 0}" required></label>
+            <label>Fecha de vencimiento<input name="expiry" type="date" value="${lot?.expiry || ''}" required></label>
+            <button class="primary" type="submit">Guardar lote</button>
+        </form>
+    `;
 }
 
-function handlePharmacyMedicationChange(event) {
-    const select = event.target;
-    if (!(select instanceof HTMLSelectElement) || select.id !== 'pharmacy-medication') return;
-
-    const item = pharmacyInventory.find(medicine => medicine.id === select.value);
-    const quantityInput = document.querySelector('#pharmacy-quantity');
-    if (item && quantityInput) {
-        quantityInput.max = String(item.stock);
-        quantityInput.value = item.stock > 0 ? '1' : '0';
-    }
+function renderAllergyForm() {
+    return `
+        <h3>Registrar alergia</h3>
+        <form class="institution-form" data-allergy-form>
+            <label>Nombre o agente alergénico<input name="name" placeholder="Ej: Penicilina, látex, cacahuates" required></label>
+            <label>Tipo
+                <select name="type">
+                    ${['Medicamento', 'Alimento', 'Sustancia', 'Otro'].map(type => `<option>${type}</option>`).join('')}
+                </select>
+            </label>
+            <label>Severidad
+                <select name="severity">
+                    ${['Leve', 'Media', 'Alta'].map(severity => `<option>${severity}</option>`).join('')}
+                </select>
+            </label>
+            <label>Reacción o síntomas<textarea name="reaction" rows="3"></textarea></label>
+            <label>Notas clínicas o precauciones<textarea name="notes" rows="3"></textarea></label>
+            <button class="primary" type="submit">Guardar alergia</button>
+        </form>
+    `;
 }
 
 function resolveDetailName(button) {
@@ -1017,23 +1261,158 @@ function resolveDetailName(button) {
     return 'Losartán · 50 mg';
 }
 
+function showMedicineDetailTooltip(button) {
+    window.clearTimeout(medicineTooltipHideTimer);
+    const tooltip = DOM.header.medicineDetailTooltip;
+    tooltip.innerHTML = renderMedicineDetail(resolveDetailName(button));
+    tooltip.hidden = false;
+    document.querySelectorAll('[aria-describedby="medicine-detail-tooltip"]').forEach(trigger => {
+        trigger.removeAttribute('aria-describedby');
+    });
+    button.setAttribute('aria-describedby', 'medicine-detail-tooltip');
+
+    const buttonRect = button.getBoundingClientRect();
+    const tooltipRect = tooltip.getBoundingClientRect();
+    const margin = 12;
+    let left = buttonRect.left;
+    if (left + tooltipRect.width > window.innerWidth - margin) {
+        left = window.innerWidth - tooltipRect.width - margin;
+    }
+    left = Math.max(margin, left);
+
+    let top = buttonRect.bottom + 8;
+    if (top + tooltipRect.height > window.innerHeight - margin) {
+        top = buttonRect.top - tooltipRect.height - 8;
+    }
+    top = Math.max(margin, top);
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+}
+
+function hideMedicineDetailTooltip() {
+    window.clearTimeout(medicineTooltipHideTimer);
+    DOM.header.medicineDetailTooltip.hidden = true;
+    DOM.header.medicineDetailTooltip.replaceChildren();
+    document.querySelectorAll('[aria-describedby="medicine-detail-tooltip"]').forEach(button => {
+        button.removeAttribute('aria-describedby');
+    });
+}
+
+function scheduleHideMedicineDetailTooltip() {
+    window.clearTimeout(medicineTooltipHideTimer);
+    medicineTooltipHideTimer = window.setTimeout(hideMedicineDetailTooltip, 120);
+}
+
+function setupMedicineTooltips() {
+    const tooltip = DOM.header.medicineDetailTooltip;
+    document.addEventListener('mouseover', event => {
+        const button = event.target.closest('button[data-detail]');
+        if (!button || button.contains(event.relatedTarget)) return;
+        showMedicineDetailTooltip(button);
+    });
+    document.addEventListener('mouseout', event => {
+        const button = event.target.closest('button[data-detail]');
+        if (!button || button.contains(event.relatedTarget)) return;
+        scheduleHideMedicineDetailTooltip();
+    });
+    document.addEventListener('focusin', event => {
+        const button = event.target.closest('button[data-detail]');
+        if (button) showMedicineDetailTooltip(button);
+    });
+    document.addEventListener('focusout', event => {
+        if (event.target.closest('button[data-detail]')) scheduleHideMedicineDetailTooltip();
+    });
+    tooltip.addEventListener('mouseenter', () => window.clearTimeout(medicineTooltipHideTimer));
+    tooltip.addEventListener('mouseleave', scheduleHideMedicineDetailTooltip);
+    document.addEventListener('click', event => {
+        if (event.target.closest('button[data-detail]') || tooltip.contains(event.target)) return;
+        hideMedicineDetailTooltip();
+    });
+}
+
 function handleActionButtonClick(event) {
     const button = event.target.closest('.link, .primary');
     if (!button) return;
     if (button.classList.contains('login-register-toggle')) return;
 
-    if (button.dataset.action === 'restock') {
-        handlePharmacyRestock(button);
+    if (button.dataset.medicineToggle) {
+        const medicine = medicines.find(item => item.id === button.dataset.medicineToggle);
+        if (medicine && !isMedicineExpired(medicine)) {
+            medicine.active = !medicine.active;
+            saveMedicines();
+            updateView('Medicamentos');
+        }
         return;
     }
-    if (button.dataset.action === 'navigate') {
-        if (currentRole !== 'farmacia') return;
-        const target = document.querySelector(`.nav[data-view="${button.dataset.view}"]`);
-        if (target) target.click();
+
+    if (button.dataset.institutionAction) {
+        const action = button.dataset.institutionAction;
+        const institutionId = button.dataset.institutionId;
+        const institution = institutions.find(item => item.id === institutionId);
+        const panel = document.querySelector('#utility-panel');
+
+        if (action === 'new' || action === 'edit') {
+            if (panel) {
+                panel.dataset.type = 'institutions';
+                panel.innerHTML = renderInstitutionForm(action === 'edit' ? institution : null);
+                panel.hidden = false;
+            }
+        } else if (action === 'toggle' && institution) {
+            institution.active = !institution.active;
+            saveInstitutions();
+            updateView('Instituciones');
+        } else if (action === 'inventory' && institution) {
+            selectedInventoryInstitutionId = institution.id;
+            updateView('Inventario farmacia');
+        }
         return;
     }
+
+    if (button.dataset.institutionInventory) {
+        selectedInventoryInstitutionId = button.dataset.institutionInventory;
+        updateView('Inventario farmacia');
+        return;
+    }
+
+    if (button.dataset.lotAction) {
+        const action = button.dataset.lotAction;
+        const lot = inventoryLots.find(item => item.id === button.dataset.lotId);
+        const panel = document.querySelector('#utility-panel');
+
+        if (action === 'new' || action === 'edit') {
+            if (panel) {
+                panel.dataset.type = 'lots';
+                panel.innerHTML = renderLotForm(action === 'edit' ? lot : null);
+                panel.hidden = false;
+            }
+        } else if (action === 'delete' && lot) {
+            inventoryLots = inventoryLots.filter(item => item.id !== lot.id);
+            saveLots();
+            updateView('Inventario farmacia');
+        }
+        return;
+    }
+
+    if (button.dataset.allergyAction) {
+        const panel = document.querySelector('#utility-panel');
+        if (button.dataset.allergyAction === 'new' && panel) {
+            panel.dataset.type = 'allergies';
+            panel.innerHTML = renderAllergyForm();
+            panel.hidden = false;
+        }
+        return;
+    }
+
     if (button.dataset.action === 'register-dose') {
         registerScheduledDose();
+        return;
+    }
+    if (button.dataset.action === 'resolve-alert') {
+        resolveAlert(button.dataset.alert);
+        return;
+    }
+    if (button.dataset.action === 'go-to-dose-alert') {
+        navigateToView('Dosis');
         return;
     }
     const label = button.textContent.trim().toLowerCase();
@@ -1054,14 +1433,8 @@ function handleActionButtonClick(event) {
         return;
     }
 
-    if (label.includes('detalle') || label.includes('detalles')) {
-        const panel = document.querySelector('#utility-panel');
-        if (panel) {
-            const detailName = resolveDetailName(button);
-            panel.dataset.type = 'notifications';
-            panel.innerHTML = renderMedicineDetail(detailName);
-            panel.hidden = false;
-        }
+    if (button.dataset.detail) {
+        showMedicineDetailTooltip(button);
         return;
     }
 
@@ -1075,7 +1448,42 @@ let actionHandlersBound = false;
 
 function handleTreatmentFilterChange(event) {
     const filter = event.target;
-    if (!(filter instanceof HTMLSelectElement) || filter.id !== 'filter') return;
+    if (!(filter instanceof HTMLSelectElement)) return;
+
+    if (filter.dataset.userAssignment) {
+        let associations = {};
+        try {
+            associations = JSON.parse(localStorage.getItem(PHARMACY_ASSIGNMENT_STORAGE_KEY) || '{}');
+        } catch (error) {
+            associations = {};
+        }
+        associations[filter.dataset.userAssignment] = filter.value;
+        localStorage.setItem(PHARMACY_ASSIGNMENT_STORAGE_KEY, JSON.stringify(associations));
+
+        try {
+            const accounts = JSON.parse(localStorage.getItem('medcontrol-users') || '[]');
+            const account = accounts.find(item => item.email === filter.dataset.userAssignment);
+            if (account) {
+                account.institutionId = filter.value;
+                localStorage.setItem('medcontrol-users', JSON.stringify(accounts));
+            }
+        } catch (error) {
+            console.warn('No se pudo actualizar la asociación del usuario.', error);
+        }
+        updateView('Instituciones');
+        return;
+    }
+
+    if (filter.id === 'medicine-filter') {
+        const card = filter.closest('.card');
+        card?.querySelectorAll('.medicine-row').forEach(row => {
+            const medicine = medicines.find(item => item.id === row.dataset.medicineId);
+            row.hidden = filter.value !== 'Todos' && (!medicine || getMedicineStatus(medicine) !== filter.value);
+        });
+        return;
+    }
+
+    if (filter.id !== 'filter') return;
 
     const card = filter.closest('.card');
     const treatmentList = card?.querySelector('.treatment-list');
@@ -1096,12 +1504,88 @@ function handleTreatmentFilterChange(event) {
     }
 }
 
+function handleInstitutionSubmit(event) {
+    const institutionForm = event.target.matches('[data-institution-form]')
+        ? event.target
+        : null;
+    const lotForm = event.target.matches('[data-lot-form]')
+        ? event.target
+        : null;
+    const allergyForm = event.target.matches('[data-allergy-form]')
+        ? event.target
+        : null;
+    if (!institutionForm && !lotForm && !allergyForm) return;
+
+    event.preventDefault();
+    const data = new FormData(event.target);
+
+    if (institutionForm) {
+        const institutionId = institutionForm.dataset.institutionForm;
+        const institutionData = {
+            id: institutionId || `institution-${Date.now()}`,
+            name: data.get('name').trim(),
+            type: data.get('type'),
+            address: data.get('address').trim(),
+            phone: data.get('phone').trim(),
+            email: data.get('email').trim(),
+            active: data.get('active') === 'true'
+        };
+        if (institutionId) {
+            institutions = institutions.map(item => item.id === institutionId ? institutionData : item);
+        } else {
+            institutions.push(institutionData);
+        }
+        saveInstitutions();
+        DOM.header.utilityPanel.hidden = true;
+        updateView('Instituciones');
+    }
+
+    if (lotForm) {
+        const institutionId = lotForm.dataset.institutionId;
+        if (!institutionId) return;
+        const lotId = lotForm.dataset.lotForm;
+        const lotData = {
+            id: lotId || `lot-${Date.now()}`,
+            institutionId,
+            medicine: data.get('medicine').trim(),
+            lot: data.get('lot').trim(),
+            stock: Number(data.get('stock')),
+            expiry: data.get('expiry')
+        };
+        if (lotId) {
+            inventoryLots = inventoryLots.map(item => item.id === lotId ? lotData : item);
+        } else {
+            inventoryLots.push(lotData);
+        }
+        saveLots();
+        DOM.header.utilityPanel.hidden = true;
+        updateView('Inventario farmacia');
+    }
+
+    if (allergyForm) {
+        const allergyData = {
+            id: `allergy-${Date.now()}`,
+            email: currentUserEmail,
+            name: data.get('name').trim(),
+            type: data.get('type'),
+            severity: data.get('severity'),
+            reaction: data.get('reaction').trim(),
+            notes: data.get('notes').trim(),
+            active: true
+        };
+        patientAllergies.push(allergyData);
+        saveAllergies();
+        DOM.header.utilityPanel.hidden = true;
+        updateView('Alergias');
+    }
+}
+
 function setupSpecialButtons() {
     if (!actionHandlersBound) {
+        setupMedicineTooltips();
         document.addEventListener('click', handleActionButtonClick);
         document.addEventListener('change', handleTreatmentFilterChange);
-        document.addEventListener('change', handlePharmacyMedicationChange);
-        document.addEventListener('submit', handlePharmacyDispensingSubmit);
+        document.addEventListener('submit', handleInstitutionSubmit);
         actionHandlersBound = true;
     }
 }

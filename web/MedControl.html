@@ -36,7 +36,7 @@
 
             <form id="register-form" hidden>
                 <h1>Registrar usuario</h1>
-                <p>Crea tu cuenta personal.</p>
+                <p>Crea una cuenta personal con rol de usuario.</p>
                 <label class="login-field">
                     Nombre completo
                     <input id="register-name" name="name" type="text" autocomplete="name" required>
@@ -53,6 +53,17 @@
                     RUT
                     <input id="register-rut" name="rut" type="text" inputmode="text" autocomplete="off" placeholder="12.893.969-K" maxlength="12" required>
                 </label>
+                <fieldset class="allergy-registration">
+                    <legend>¿Tienes alergias conocidas?</legend>
+                    <div class="allergy-choice">
+                        <label><input type="radio" name="allergies-known" value="no" required> No conozco alergias</label>
+                        <label><input type="radio" name="allergies-known" value="yes" required> Sí, quiero registrarlas</label>
+                    </div>
+                    <div id="register-allergy-fields" hidden>
+                        <div id="register-allergy-list"></div>
+                        <button class="link" id="add-register-allergy" type="button" disabled>+ Agregar otra alergia</button>
+                    </div>
+                </fieldset>
                 <label class="login-field">
                     Contraseña
                     <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="6" required>
@@ -70,7 +81,8 @@
                 <b>Accesos de demostración</b>
                 <small>Usuario: usuario@medcontrol.demo · usuario123</small>
                 <small>Administrador: admin@medcontrol.demo · admin123</small>
-                <small>Farmacia: farmacia@medcontrol.demo · farmacia123</small>
+                <small>FARMACIA A: farmaciaa@medcontrol.demo · farmacia123</small>
+                <small>FARMACIA B: farmaciab@medcontrol.demo · farmacia123</small>
                 <small>Prototipo de demostración: no utiliza autenticación segura.</small>
             </div>
         </div>
@@ -88,32 +100,32 @@
             <div class="section-label">MENÚ PRINCIPAL</div>
 
             <nav>
-                <button class="nav active" data-view="Resumen" data-role="usuario">
+                <button class="nav active" data-view="Resumen">
                     <b>Resumen</b>
                 </button>
-                <button class="nav" data-view="Mis tratamientos" data-role="usuario">
+                <button class="nav" data-view="Mis tratamientos">
                     <b>Mis tratamientos</b>
                 </button>
-                <button class="nav" data-view="Dosis" data-role="usuario">
+                <button class="nav" data-view="Dosis">
                     <b>Seguimiento de dosis</b>
                 </button>
-                <button class="nav" data-view="Medicamentos" data-role="usuario">
+                <button class="nav" data-view="Medicamentos">
                     <b>Medicamentos</b>
                 </button>
-                <button class="nav" data-view="Alertas" data-role="usuario">
+                <button class="nav" data-view="Alertas">
                     <b>Alertas</b>
+                </button>
+                <button class="nav" data-view="Alergias">
+                    <b>Alergias</b>
                 </button>
                 <button class="nav" data-view="Administración" data-role="admin" hidden>
                     <b>Gestión del sistema</b>
                 </button>
-                <button class="nav" data-view="Farmacia" data-role="farmacia" hidden>
-                    <b>Resumen de farmacia</b>
+                <button class="nav" data-view="Instituciones" data-role="admin" hidden>
+                    <b>Instituciones</b>
                 </button>
-                <button class="nav" data-view="Inventario" data-role="farmacia" hidden>
-                    <b>Inventario</b>
-                </button>
-                <button class="nav" data-view="Dispensación" data-role="farmacia" hidden>
-                    <b>Dispensación</b>
+                <button class="nav" data-view="Inventario farmacia" data-role="admin farmacia" hidden>
+                    <b>Mi inventario</b>
                 </button>
             </nav>
 
@@ -137,6 +149,8 @@
                     <div class="utility-panel" id="utility-panel" hidden></div>
                 </div>
             </header>
+
+            <div class="medicine-detail-tooltip" id="medicine-detail-tooltip" role="tooltip" hidden></div>
 
             <section class="welcome">
                 <div>
@@ -191,8 +205,8 @@
                                 Losartán 50 mg
                             </div>
                             <div class="dose">1 comprimido · 08:00</div>
-                            <div class="status">Tomada hoy</div>
-                            <button class="link">Detalle</button>
+                            <div class="status">Tomada</div>
+                            <button class="link" data-detail="Losartán · 50 mg">Detalle</button>
                         </div>
 
                         <div class="treatment">
@@ -202,7 +216,7 @@
                             </div>
                             <div class="dose">1 comprimido · 20:00</div>
                             <div class="status warning" data-dose-status="Metformina">Pendiente</div>
-                            <button class="link">Detalle</button>
+                            <button class="link" data-detail="Metformina · 850 mg">Detalle</button>
                         </div>
                     </div>
                 </section>
@@ -286,6 +300,6 @@
         </main>
     </div>
 
-    <script src="MedControl.js?v=20261116-remove-expiry-labels"></script>
+    <script src="MedControl.js?v=20261128-stock-label"></script>
 </body>
 </html>
