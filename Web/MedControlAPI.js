@@ -1,4 +1,4 @@
-﻿const MedControlAPI = (() => {
+const MedControlAPI = (() => {
     const API_BASE_URL = 'http://localhost:8080';
 
     const TOKEN_KEY = 'medcontrol-token';
@@ -414,3 +414,833 @@
 })();
 
 MedControlAPI.initialize();
+
+// ============================================================
+// INTEGRACION DE TRATAMIENTOS Y DOSIS REALES DE MEDCONTROL
+// No modifica MedControl.js ni reemplaza la autenticacion.
+// ============================================================
+
+(() => {
+    const API_URL = 'http://localhost:8080';
+    const TOKEN_KEY = 'medcontrol-token';
+    const ROLE_KEY = 'medcontrol-role';
+
+    let tratamientosReales = [];
+    let dosisReales = [];
+    let alertasReales = [];
+    let cargandoDatos = false;
+    let errorCarga = null;
+    let errorAlertas = null;
+
+    function obtenerToken() {
+        return localStorage.getItem(TOKEN_KEY);
+    }
+
+    function esPacienteBackend() {
+        return localStorage.getItem(ROLE_KEY) === 'PACIENTE'
+            && Boolean(obtenerToken());
+    }
+
+    async function api(endpoint, options = {}) {
+        const response = await fetch(`${API_URL}${endpoint}`, {
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${obtenerToken()}`,
+                ...(options.headers || {})
+            }
+        });
+
+        const contenido = await response.text();
+        let resultado = null;
+
+        try {
+            resultado = contenido ? JSON.parse(contenido) : null;
+        } catch {
+            resultado = contenido;
+        }
+
+        if (!response.ok) {
+            const mensaje = typeof resultado === 'string'
+                ? resultado
+                : resultado?.message
+                    || resultado?.error
+                    || `Error HTTP ${response.status}`;
+
+            const error = new Error(mensaje);
+            error.status = response.status;
+            throw error;
+        }
+
+        return resultado;
+    }
+
+    function escapar(valor) {
+        return String(valor ?? '').replace(/[&<>"']/g, caracter => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        })[caracter]);
+    }
+
+    function fechaLocal(valor) {
+        if (!valor) return null;
+
+        const coincidencia = String(valor).match(
+            /^(\d{4})-(\d{2})-(\d{2})/
+        );
+
+        if (!coincidencia) return null;
+
+        return new Date(
+            Number(coincidencia[1]),
+            Number(coincidencia[2]) - 1,
+            Number(coincidencia[3])
+        );
+    }
+
+    function mostrarFecha(valor) {
+        const fecha = fechaLocal(valor);
+
+        if (!fecha || Number.isNaN(fecha.getTime())) {
+            return 'Fecha no disponible';
+        }
+
+        return fecha.toLocaleDateString('es-CL', {
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric'
+        });
+    }
+
+    function mostrarHora(valor) {
+        if (!valor) return 'Sin horario';
+
+        return String(valor).slice(0, 5);
+    }
+
+    function obtenerDatosDosis(registro) {
+        const horario = registro?.horarioDosis;
+        const asociacion = horario?.tratamientoMedicamento;
+        const medicamento = asociacion?.medicamento;
+        const tratamiento = asociacion?.tratamiento;
+
+        return {
+            id: registro?.id,
+            estado: registro?.estado || 'SIN ESTADO',
+            fecha: registro?.fechaHoraProgramada,
+            hora: horario?.horaProgramada,
+            medicamento: medicamento?.nombre || 'Medicamento',
+            concentracion: medicamento?.concentracion || '',
+            dosis: asociacion?.dosis ?? '',
+            unidad: asociacion?.unidadDosis || '',
+            tratamiento: tratamiento?.nombre || 'Tratamiento'
+        };
+    }
+
+    async function cargarDatos() {
+        if (!esPacienteBackend()) return;
+
+        cargandoDatos = true;
+        errorCarga = null;
+        errorAlertas = null;
+
+        try {
+            const resultados = await Promise.allSettled([
+                api('/api/tratamientos/me'),
+                api('/api/dosis/me'),
+                api('/api/alertas/me')
+            ]);
+
+            if (resultados[0].status === 'rejected') {
+                throw resultados[0].reason;
+            }
+
+            if (resultados[1].status === 'rejected') {
+                throw resultados[1].reason;
+            }
+
+            tratamientosReales = Array.isArray(resultados[0].value)
+                ? resultados[0].value
+                : [];
+
+            dosisReales = Array.isArray(resultados[1].value)
+                ? resultados[1].value
+                : [];
+
+            if (resultados[2].status === 'fulfilled') {
+                alertasReales = Array.isArray(resultados[2].value)
+                    ? resultados[2].value
+                    : [];
+            } else {
+                alertasReales = [];
+                errorAlertas = resultados[2].reason?.message
+                    || 'No se pudieron consultar las alertas.';
+                console.error(
+                    'MedControl: no se pudieron cargar las alertas.',
+                    resultados[2].reason
+                );
+            }
+
+        } catch (error) {
+            errorCarga = error.message;
+            console.error(
+                'MedControl: no se pudieron cargar los datos del paciente.',
+                error
+            );
+        } finally {
+            cargandoDatos = false;
+        }
+    }
+
+    function mostrarError(mensaje) {
+        return `
+            <div class="mc-api-message" role="alert">
+                <strong>No se pudo cargar la información.</strong>
+                <p>${escapar(mensaje)}</p>
+                <button type="button" class="primary"
+                    data-mc-retry>
+                    Reintentar
+                </button>
+            </div>
+        `;
+    }
+
+    function mostrarVacio(titulo, descripcion) {
+        return `
+            <div class="mc-api-empty">
+                <h3>${escapar(titulo)}</h3>
+                <p>${escapar(descripcion)}</p>
+            </div>
+        `;
+    }
+
+    function renderizarTratamientos() {
+        const stats = document.querySelector('.stats');
+        const grid = document.querySelector('.grid');
+
+        if (!stats || !grid) return;
+
+        if (errorCarga) {
+            stats.innerHTML = '';
+            grid.innerHTML = mostrarError(errorCarga);
+            return;
+        }
+
+        if (cargandoDatos) {
+            stats.innerHTML = '';
+            grid.innerHTML = '<p>Cargando tratamientos...</p>';
+            return;
+        }
+
+        const activos = tratamientosReales.filter(
+            item => item.estado === 'ACTIVO'
+        );
+
+        stats.innerHTML = `
+            <div class="stat-card">
+                <span>Tratamientos registrados</span>
+                <strong>${tratamientosReales.length}</strong>
+            </div>
+            <div class="stat-card">
+                <span>Tratamientos activos</span>
+                <strong>${activos.length}</strong>
+            </div>
+        `;
+
+        if (tratamientosReales.length === 0) {
+            grid.innerHTML = mostrarVacio(
+                'Todavía no tienes tratamientos registrados',
+                'Cuando tengas un tratamiento asociado a tu cuenta, aparecerá aquí.'
+            );
+            return;
+        }
+
+        grid.innerHTML = tratamientosReales.map(tratamiento => `
+            <article class="mc-api-card">
+                <h3>${escapar(tratamiento.nombre)}</h3>
+                <p>
+                    <strong>Estado:</strong>
+                    ${escapar(tratamiento.estado)}
+                </p>
+                <p>
+                    <strong>Inicio:</strong>
+                    ${escapar(mostrarFecha(tratamiento.fechaInicio))}
+                </p>
+                <p>
+                    <strong>Término:</strong>
+                    ${escapar(mostrarFecha(tratamiento.fechaFin))}
+                </p>
+                <p>
+                    <strong>Indicaciones:</strong>
+                    ${escapar(tratamiento.indicaciones || 'Sin indicaciones')}
+                </p>
+            </article>
+        `).join('');
+    }
+
+    function renderizarDosis() {
+        const stats = document.querySelector('.stats');
+        const grid = document.querySelector('.grid');
+
+        if (!stats || !grid) return;
+
+        if (errorCarga) {
+            stats.innerHTML = '';
+            grid.innerHTML = mostrarError(errorCarga);
+            return;
+        }
+
+        if (cargandoDatos) {
+            stats.innerHTML = '';
+            grid.innerHTML = '<p>Cargando dosis...</p>';
+            return;
+        }
+
+        const dosis = dosisReales.map(obtenerDatosDosis);
+
+        const pendientes = dosis.filter(
+            item => item.estado === 'PENDIENTE'
+        );
+
+        const tomadas = dosis.filter(
+            item => item.estado === 'TOMADA'
+        );
+
+        const omitidas = dosis.filter(
+            item => item.estado === 'OMITIDA'
+        );
+
+        stats.innerHTML = `
+            <div class="stat-card">
+                <span>Dosis registradas</span>
+                <strong>${dosis.length}</strong>
+            </div>
+            <div class="stat-card">
+                <span>Pendientes</span>
+                <strong>${pendientes.length}</strong>
+            </div>
+            <div class="stat-card">
+                <span>Tomadas</span>
+                <strong>${tomadas.length}</strong>
+            </div>
+            <div class="stat-card">
+                <span>Omitidas</span>
+                <strong>${omitidas.length}</strong>
+            </div>
+        `;
+
+        if (dosis.length === 0) {
+            grid.innerHTML = mostrarVacio(
+                'Todavía no tienes dosis registradas',
+                'Tus dosis programadas aparecerán aquí cuando tengas horarios asociados a tus tratamientos.'
+            );
+            return;
+        }
+
+        dosis.sort((a, b) =>
+            String(b.fecha || '').localeCompare(String(a.fecha || ''))
+        );
+
+        grid.innerHTML = `
+            <section class="mc-api-dose-list">
+                <h3>Historial de dosis</h3>
+
+                ${dosis.map(item => {
+                    const puedeResolver = item.estado === 'PENDIENTE';
+
+                    return `
+                        <article class="mc-api-card">
+                            <h4>${escapar(item.medicamento)}</h4>
+
+                            <p>
+                                <strong>Concentración:</strong>
+                                ${escapar(item.concentracion || 'No especificada')}
+                            </p>
+
+                            <p>
+                                <strong>Dosis:</strong>
+                                ${escapar(item.dosis)}
+                                ${escapar(item.unidad)}
+                            </p>
+
+                            <p>
+                                <strong>Tratamiento:</strong>
+                                ${escapar(item.tratamiento)}
+                            </p>
+
+                            <p>
+                                <strong>Fecha:</strong>
+                                ${escapar(mostrarFecha(item.fecha))}
+                            </p>
+
+                            <p>
+                                <strong>Hora:</strong>
+                                ${escapar(mostrarHora(item.hora))}
+                            </p>
+
+                            <p>
+                                <strong>Estado:</strong>
+                                ${escapar(item.estado)}
+                            </p>
+
+                            ${puedeResolver ? `
+                                <div class="mc-api-actions">
+                                    <button type="button"
+                                        class="primary"
+                                        data-mc-dose-action="tomar"
+                                        data-mc-dose-id="${Number(item.id)}">
+                                        Marcar como tomada
+                                    </button>
+
+                                    <button type="button"
+                                        class="link"
+                                        data-mc-dose-action="omitir"
+                                        data-mc-dose-id="${Number(item.id)}">
+                                        Omitir dosis
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </article>
+                    `;
+                }).join('')}
+            </section>
+        `;
+    }
+
+    function renderizarResumen() {
+        const stats = document.querySelector('.stats');
+        const grid = document.querySelector('.grid');
+
+        if (!stats || !grid) return;
+
+        if (errorCarga) {
+            stats.innerHTML = '';
+            grid.innerHTML = mostrarError(errorCarga);
+            return;
+        }
+
+        if (cargandoDatos) {
+            stats.innerHTML = '';
+            grid.innerHTML = '<p>Cargando tu información...</p>';
+            return;
+        }
+
+        const ahora = new Date();
+        const hoy = [
+            ahora.getFullYear(),
+            String(ahora.getMonth() + 1).padStart(2, '0'),
+            String(ahora.getDate()).padStart(2, '0')
+        ].join('-');
+
+        const dosis = dosisReales.map(obtenerDatosDosis);
+
+        const dosisHoy = dosis.filter(item =>
+            String(item.fecha || '').slice(0, 10) === hoy
+        );
+
+        const activas = tratamientosReales.filter(item =>
+            item.estado === 'ACTIVO'
+        );
+
+        const alertasPendientes = alertasReales.filter(item =>
+            item.leida === false
+        );
+
+        const dosisResueltas = dosis.filter(item => {
+            const fecha = String(item.fecha || '').slice(0, 10);
+
+            return fecha <= hoy
+                && (item.estado === 'TOMADA' || item.estado === 'OMITIDA');
+        });
+
+        const tomadas = dosisResueltas.filter(item =>
+            item.estado === 'TOMADA'
+        ).length;
+
+        const adherencia = dosisResueltas.length > 0
+            ? Math.round((tomadas / dosisResueltas.length) * 100)
+            : null;
+
+        stats.innerHTML = `
+            <div class="stat-card">
+                <span>Tratamientos activos</span>
+                <strong>${activas.length}</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Dosis programadas hoy</span>
+                <strong>${dosisHoy.length}</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Alertas pendientes</span>
+                <strong>${alertasPendientes.length}</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Adherencia registrada</span>
+                <strong>${adherencia === null ? '—' : `${adherencia}%`}</strong>
+            </div>
+        `;
+
+        const proximasDosis = dosis
+            .filter(item =>
+                item.estado === 'PENDIENTE'
+                && String(item.fecha || '').slice(0, 10) >= hoy
+            )
+            .sort((a, b) =>
+                String(a.fecha || '').localeCompare(String(b.fecha || ''))
+            )
+            .slice(0, 3);
+
+        const contenidoDosis = proximasDosis.length
+            ? proximasDosis.map(item => `
+                <article class="mc-api-card">
+                    <h4>${escapar(item.medicamento)}</h4>
+                    <p><strong>Tratamiento:</strong> ${escapar(item.tratamiento)}</p>
+                    <p><strong>Fecha:</strong> ${escapar(mostrarFecha(item.fecha))}</p>
+                    <p><strong>Hora:</strong> ${escapar(mostrarHora(item.hora))}</p>
+                    <p><strong>Estado:</strong> Pendiente</p>
+                </article>
+            `).join('')
+            : mostrarVacio(
+                'No tienes dosis pendientes próximas',
+                'Cuando tengas dosis programadas pendientes, aparecerán aquí.'
+            );
+
+        const contenidoAlertas = errorAlertas
+            ? `<p class="mc-api-message">${escapar(errorAlertas)}</p>`
+            : alertasPendientes.length
+                ? alertasPendientes.slice(0, 5).map(alerta => `
+                    <article class="mc-api-card">
+                        <h4>${escapar(alerta.tipo || 'Alerta')}</h4>
+                        <p>${escapar(alerta.mensaje || 'Sin descripción')}</p>
+                        <p>
+                            <strong>Fecha:</strong>
+                            ${escapar(mostrarFecha(alerta.fechaCreacion))}
+                        </p>
+                    </article>
+                `).join('')
+                : mostrarVacio(
+                    'No tienes alertas pendientes',
+                    'Cuando se genere una alerta para tu cuenta, aparecerá aquí.'
+                );
+
+        grid.innerHTML = `
+            <section class="mc-api-dose-list">
+                <h3>Próximas dosis</h3>
+                ${contenidoDosis}
+            </section>
+
+            <section class="mc-api-dose-list">
+                <h3>Alertas pendientes</h3>
+                ${contenidoAlertas}
+            </section>
+        `;
+    }
+
+    function renderizarAlertas() {
+        const stats = document.querySelector('.stats');
+        const grid = document.querySelector('.grid');
+
+        if (!stats || !grid) return;
+
+        if (errorAlertas) {
+            stats.innerHTML = '';
+            grid.innerHTML = mostrarError(errorAlertas);
+            return;
+        }
+
+        if (cargandoDatos) {
+            stats.innerHTML = '';
+            grid.innerHTML = '<p>Cargando alertas...</p>';
+            return;
+        }
+
+        const noLeidas = alertasReales.filter(alerta =>
+            alerta.leida === false
+        );
+
+        const dosisAtrasadas = noLeidas.filter(alerta =>
+            alerta.tipo === 'DOSIS_ATRASADA'
+        );
+
+        const stockBajo = noLeidas.filter(alerta =>
+            alerta.tipo === 'STOCK_BAJO'
+        );
+
+        const vencimientos = noLeidas.filter(alerta =>
+            alerta.tipo === 'PROXIMO_VENCIMIENTO'
+            || alerta.tipo === 'LOTE_VENCIDO'
+        );
+
+        stats.innerHTML = `
+            <div class="stat">
+                <label>Alertas sin leer</label>
+                <strong>${noLeidas.length}</strong>
+            </div>
+
+            <div class="stat">
+                <label>Dosis atrasadas</label>
+                <strong>${dosisAtrasadas.length}</strong>
+            </div>
+
+            <div class="stat">
+                <label>Stock bajo</label>
+                <strong>${stockBajo.length}</strong>
+            </div>
+
+            <div class="stat">
+                <label>Vencimientos</label>
+                <strong>${vencimientos.length}</strong>
+            </div>
+        `;
+
+        const contenido = alertasReales.length
+            ? alertasReales.map(alerta => {
+                const registro = alerta.registroDosis;
+                const asociacion = registro
+                    ?.horarioDosis
+                    ?.tratamientoMedicamento;
+
+                const medicamento = asociacion?.medicamento;
+
+                const nombreMedicamento = medicamento
+                    ? `${medicamento.nombre || 'Medicamento'} ${medicamento.concentracion || ''}`.trim()
+                    : alerta.loteMedicamento?.medicamento?.nombre
+                        || 'Sin medicamento asociado';
+
+                const fechaProgramada = registro?.fechaHoraProgramada;
+                const fechaAlerta = alerta.fechaCreacion;
+
+                const fechaMostrar = fechaProgramada
+                    ? mostrarFecha(fechaProgramada)
+                    : mostrarFecha(fechaAlerta);
+
+                const horaMostrar = fechaProgramada
+                    ? mostrarHora(String(fechaProgramada).slice(11, 16))
+                    : '';
+
+                const titulo = {
+                    DOSIS_ATRASADA: 'Dosis atrasada',
+                    STOCK_BAJO: 'Stock bajo',
+                    PROXIMO_VENCIMIENTO: 'Próximo vencimiento',
+                    LOTE_VENCIDO: 'Lote vencido'
+                }[alerta.tipo] || alerta.tipo || 'Alerta';
+
+                return `
+                    <article class="alert ${alerta.leida ? 'alert-resolved' : ''}">
+                        <i class="dot ${alerta.leida ? 'green' : 'red'}"></i>
+
+                        <div>
+                            <b>${escapar(titulo)}</b>
+                            <small>${escapar(nombreMedicamento)}</small>
+                            <small>${escapar(alerta.mensaje || 'Sin descripción')}</small>
+                            <small>
+                                Fecha: ${escapar(fechaMostrar)}
+                                ${horaMostrar ? ` · Hora: ${escapar(horaMostrar)}` : ''}
+                            </small>
+                            <small>${alerta.leida ? 'Leída' : 'Pendiente de lectura'}</small>
+                        </div>
+
+                        ${
+                            alerta.leida
+                                ? '<button class="link" disabled>✓ Leída</button>'
+                                : `<button class="link" data-mc-alert-read="${Number(alerta.id)}">Marcar como leída</button>`
+                        }
+                    </article>
+                `;
+            }).join('')
+            : `
+                <div class="mc-api-card">
+                    <h3>No tienes alertas registradas</h3>
+                    <p>Cuando se genere una alerta para tu cuenta, aparecerá aquí.</p>
+                </div>
+            `;
+
+        grid.innerHTML = `
+            <section class="card">
+                <div class="card-header">
+                    <div>
+                        <h2>Centro de alertas</h2>
+                        <p>Avisos registrados por el sistema MedControl</p>
+                    </div>
+                </div>
+
+                <div class="alert-list">
+                    ${contenido}
+                </div>
+            </section>
+        `;
+    }
+
+    async function marcarAlertaComoLeida(id, boton) {
+        if (!esPacienteBackend()) return;
+
+        if (!Number.isInteger(id) || id <= 0) return;
+
+        boton.disabled = true;
+
+        try {
+            await api(`/api/alertas/${id}/leida`, {
+                method: 'PUT'
+            });
+
+            await refrescarDatos();
+
+        } catch (error) {
+            console.error(
+                'MedControl: no se pudo marcar la alerta como leída.',
+                error
+            );
+
+            alert(
+                `No se pudo actualizar la alerta: ${error.message}`
+            );
+
+            boton.disabled = false;
+        }
+    }
+    function actualizarVistaReal() {
+        if (!esPacienteBackend()) return;
+
+        if (currentView === 'Resumen') {
+            renderizarResumen();
+        }
+
+        if (currentView === 'Mis tratamientos') {
+            renderizarTratamientos();
+        }
+
+        if (currentView === 'Dosis') {
+            renderizarDosis();
+        }
+
+        if (currentView === 'Alertas') {
+            renderizarAlertas();
+        }
+    }
+
+    async function refrescarDatos() {
+        await cargarDatos();
+        actualizarVistaReal();
+    }
+
+    async function resolverDosis(id, accion, boton) {
+        if (!esPacienteBackend()) return;
+
+        if (!Number.isInteger(id) || id <= 0) return;
+
+        const botones = document.querySelectorAll(
+            `[data-mc-dose-id="${id}"]`
+        );
+
+        botones.forEach(elemento => {
+            elemento.disabled = true;
+        });
+
+        try {
+            await api(`/api/dosis/${id}/${accion}`, {
+                method: 'POST'
+            });
+
+            await refrescarDatos();
+
+        } catch (error) {
+            console.error('MedControl: error al actualizar dosis.', error);
+
+            alert(
+                `No se pudo actualizar la dosis: ${error.message}`
+            );
+
+            botones.forEach(elemento => {
+                elemento.disabled = false;
+            });
+        }
+    }
+
+    // Conserva la navegación original y reemplaza solamente
+    // el contenido de las vistas del paciente autenticado.
+    const actualizarVistaOriginal = window.updateView;
+
+    if (typeof actualizarVistaOriginal === 'function') {
+        window.updateView = function(viewName) {
+            actualizarVistaOriginal.apply(this, arguments);
+            actualizarVistaReal();
+        };
+    }
+
+    // Espera a que showApplication termine de abrir el panel.
+    const abrirAplicacionOriginal = window.showApplication;
+
+    if (typeof abrirAplicacionOriginal === 'function') {
+        window.showApplication = function(role) {
+            const resultado = abrirAplicacionOriginal.apply(this, arguments);
+
+            if (role === 'usuario' && esPacienteBackend()) {
+                refrescarDatos();
+            }
+
+            return resultado;
+        };
+    }
+
+    // Intercepta los botones propios de esta integración.
+    document.addEventListener('click', async event => {
+        const botonAlerta = event.target.closest('[data-mc-alert-read]');
+
+        if (botonAlerta) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+
+            const idAlerta = Number(botonAlerta.dataset.mcAlertRead);
+
+            await marcarAlertaComoLeida(idAlerta, botonAlerta);
+            return;
+        }
+
+        const boton = event.target.closest('[data-mc-dose-action]');
+
+        if (boton) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+
+            const id = Number(boton.dataset.mcDoseId);
+            const accion = boton.dataset.mcDoseAction;
+
+            if (!['tomar', 'omitir'].includes(accion)) return;
+
+            await resolverDosis(id, accion, boton);
+            return;
+        }
+
+        if (event.target.closest('[data-mc-retry]')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            await refrescarDatos();
+        }
+    }, true);
+
+    // Permite refrescar los datos cuando el paciente vuelve
+    // a abrir una sección después de cargar la aplicación.
+    window.addEventListener('focus', () => {
+        if (
+            esPacienteBackend()
+            && document.querySelector('#app:not([hidden])')
+        ) {
+            refrescarDatos();
+        }
+    });
+
+    // Exposición limitada para diagnóstico desde la consola.
+    window.MedControlDatos = {
+        refrescar: refrescarDatos,
+        obtenerTratamientos: () => tratamientosReales,
+        obtenerDosis: () => dosisReales,
+        obtenerAlertas: () => alertasReales
+    };
+
+})();
