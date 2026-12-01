@@ -740,15 +740,56 @@ MedControlAPI.initialize();
             return;
         }
 
-        dosis.sort((a, b) =>
+        const filtroActual =
+            document.querySelector('[data-mc-dose-filter]')?.value || 'TODAS';
+
+        const dosisOrdenadas = [...dosis].sort((a, b) =>
             String(b.fecha || '').localeCompare(String(a.fecha || ''))
         );
 
+        const dosisFiltradas = filtroActual === 'TODAS'
+            ? dosisOrdenadas
+            : dosisOrdenadas.filter(
+                item => item.estado === filtroActual
+            );
+
         grid.innerHTML = `
             <section class="mc-api-dose-list">
-                <h3>Historial de dosis</h3>
+                <div class="mc-api-dose-header">
+                    <h3>Historial de dosis</h3>
 
-                ${dosis.map(item => {
+                    <label class="mc-api-dose-filter">
+                        <span>Filtrar por estado</span>
+                        <select
+                            class="field"
+                            data-mc-dose-filter
+                            aria-label="Filtrar dosis por estado">
+                            <option value="TODAS"
+                                ${filtroActual === 'TODAS' ? 'selected' : ''}>
+                                Todas las dosis
+                            </option>
+                            <option value="PENDIENTE"
+                                ${filtroActual === 'PENDIENTE' ? 'selected' : ''}>
+                                Pendientes
+                            </option>
+                            <option value="TOMADA"
+                                ${filtroActual === 'TOMADA' ? 'selected' : ''}>
+                                Tomadas
+                            </option>
+                            <option value="OMITIDA"
+                                ${filtroActual === 'OMITIDA' ? 'selected' : ''}>
+                                Omitidas
+                            </option>
+                        </select>
+                    </label>
+                </div>
+
+                ${dosisFiltradas.length === 0 ? `
+                    <div class="mc-api-empty">
+                        <strong>No hay dosis en esta categoría</strong>
+                        <p>No se encontraron registros con el estado seleccionado.</p>
+                    </div>
+                ` : dosisFiltradas.map(item => {
                     const puedeResolver = item.estado === 'PENDIENTE';
 
                     return `
@@ -809,7 +850,6 @@ MedControlAPI.initialize();
             </section>
         `;
     }
-
     function renderizarResumen() {
         const stats = document.querySelector('.stats');
         const grid = document.querySelector('.grid');
@@ -886,28 +926,218 @@ MedControlAPI.initialize();
             </div>
         `;
 
-        const proximasDosis = dosis
-            .filter(item =>
-                item.estado === 'PENDIENTE'
-                && String(item.fecha || '').slice(0, 10) >= hoy
-            )
-            .sort((a, b) =>
-                String(a.fecha || '').localeCompare(String(b.fecha || ''))
-            )
+
+        // Grafico de adherencia basado en dosis resueltas de los ultimos 30 dias.
+        const fechaInicioGrafico = new Date(
+            ahora.getFullYear(),
+            ahora.getMonth(),
+            ahora.getDate() - 29
+        );
+
+        const fechaInicioTexto = [
+            fechaInicioGrafico.getFullYear(),
+            String(fechaInicioGrafico.getMonth() + 1).padStart(2, '0'),
+            String(fechaInicioGrafico.getDate()).padStart(2, '0')
+        ].join('-');
+
+        const datosDiarios = new Map();
+
+        dosisResueltas.forEach(item => {
+            const fecha = String(item.fecha || '').slice(0, 10);
+
+            if (fecha < fechaInicioTexto || fecha > hoy) return;
+
+            if (!datosDiarios.has(fecha)) {
+                datosDiarios.set(fecha, { tomadas: 0, total: 0 });
+            }
+
+            const dato = datosDiarios.get(fecha);
+            dato.total++;
+
+            if (item.estado === 'TOMADA') {
+                dato.tomadas++;
+            }
+        });
+
+        const diasGrafico = Array.from({ length: 30 }, (_, indice) => {
+            const fecha = new Date(
+                fechaInicioGrafico.getFullYear(),
+                fechaInicioGrafico.getMonth(),
+                fechaInicioGrafico.getDate() + indice
+            );
+
+            const clave = [
+                fecha.getFullYear(),
+                String(fecha.getMonth() + 1).padStart(2, '0'),
+                String(fecha.getDate()).padStart(2, '0')
+            ].join('-');
+
+            const dato = datosDiarios.get(clave);
+
+            return {
+                etiqueta: fecha.toLocaleDateString('es-CL', {
+                    day: '2-digit',
+                    month: '2-digit'
+                }),
+                tomadas: dato?.tomadas || 0,
+                total: dato?.total || 0,
+                porcentaje: dato
+                    ? Math.round((dato.tomadas / dato.total) * 100)
+                    : null
+            };
+        });
+
+        const lineasGrafico = [35, 102.5, 170].map((y, indice) => {
+            const porcentaje = 100 - (indice * 50);
+
+            return `
+                <line
+                    x1="35" y1="${y}" x2="875" y2="${y}"
+                    stroke="#E7EEF6" stroke-width="1"
+                    stroke-dasharray="4 5"
+                />
+                <text
+                    x="25" y="${y + 4}"
+                    text-anchor="end"
+                    fill="#71869B" font-size="12"
+                >${porcentaje}%</text>
+            `;
+        }).join('');
+
+        const barrasGrafico = diasGrafico.map((dia, indice) => {
+            if (dia.porcentaje === null) return '';
+
+            const x = 39 + indice * 28;
+            const altura = dia.porcentaje * 1.35;
+            const y = 170 - altura;
+            const color = dia.porcentaje >= 80 ? '#08AFAE' : '#E99A35';
+
+            return `
+                <rect
+                    x="${x}" y="${y}"
+                    width="15" height="${Math.max(altura, 2)}"
+                    rx="4" fill="${color}"
+                >
+                    <title>${dia.etiqueta}: ${dia.porcentaje}% (${dia.tomadas}/${dia.total})</title>
+                </rect>
+            `;
+        }).join('');
+
+        const etiquetasGrafico = [0, 7, 14, 21, 29].map(indice => {
+            const dia = diasGrafico[indice];
+            const x = 46 + indice * 28;
+
+            return `
+                <text
+                    x="${x}" y="198"
+                    text-anchor="middle"
+                    fill="#71869B" font-size="12"
+                >${dia.etiqueta}</text>
+            `;
+        }).join('');
+
+        const contenidoGrafico = `
+            <section class="adherence-chart">
+                <div class="adherence-chart-header">
+                    <div>
+                        <h3>Adherencia de los últimos 30 días</h3>
+                        <p>Porcentaje diario de dosis tomadas sobre dosis resueltas</p>
+                    </div>
+                    <strong>${adherencia === null ? '—' : `${adherencia}%`}</strong>
+                </div>
+
+                ${datosDiarios.size > 0 ? `
+                    <svg
+                        viewBox="0 0 900 215"
+                        role="img"
+                        aria-label="Gráfico diario de adherencia de los últimos 30 días"
+                    >
+                        ${lineasGrafico}
+                        <line
+                            x1="35" y1="170" x2="875" y2="170"
+                            stroke="#C9D9E9" stroke-width="1"
+                        />
+                        ${barrasGrafico}
+                        ${etiquetasGrafico}
+                    </svg>
+                    <p class="adherence-chart-note">
+                        Los días sin dosis resueltas no se contabilizan como incumplimiento.
+                    </p>
+                ` : `
+                    <p class="adherence-chart-empty">
+                        Todavía no hay dosis resueltas para mostrar en este período.
+                    </p>
+                `}
+            </section>
+        `;
+
+        // Interpretar LocalDateTime como hora local, sin conversión UTC.
+        const obtenerInstanteProgramado = item => {
+            const coincidencia = String(item.fecha || '').match(
+                /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/
+            );
+
+            if (!coincidencia) return null;
+
+            return new Date(
+                Number(coincidencia[1]),
+                Number(coincidencia[2]) - 1,
+                Number(coincidencia[3]),
+                Number(coincidencia[4]),
+                Number(coincidencia[5]),
+                Number(coincidencia[6] || 0)
+            ).getTime();
+        };
+
+        // Incluir todas las dosis pendientes y clasificarlas.
+        const dosisPendientes = dosis
+            .filter(item => item.estado === 'PENDIENTE')
+            .map(item => {
+                const instante = obtenerInstanteProgramado(item);
+
+                return {
+                    ...item,
+                    instanteProgramado: instante,
+                    atrasada: instante !== null && instante < ahora.getTime()
+                };
+            })
+            .sort((a, b) => {
+                // Primero las atrasadas.
+                if (a.atrasada !== b.atrasada) {
+                    return a.atrasada ? -1 : 1;
+                }
+
+                // Entre las atrasadas, primero la más recientemente vencida.
+                if (a.atrasada && b.atrasada) {
+                    return b.instanteProgramado - a.instanteProgramado;
+                }
+
+                // Entre las futuras, primero la más próxima.
+                if (a.instanteProgramado === null) return 1;
+                if (b.instanteProgramado === null) return -1;
+
+                return a.instanteProgramado - b.instanteProgramado;
+            })
             .slice(0, 3);
 
-        const contenidoDosis = proximasDosis.length
-            ? proximasDosis.map(item => `
-                <article class="mc-api-card">
-                    <h4>${escapar(item.medicamento)}</h4>
-                    <p><strong>Tratamiento:</strong> ${escapar(item.tratamiento)}</p>
-                    <p><strong>Fecha:</strong> ${escapar(mostrarFecha(item.fecha))}</p>
-                    <p><strong>Hora:</strong> ${escapar(mostrarHora(item.hora))}</p>
-                    <p><strong>Estado:</strong> Pendiente</p>
-                </article>
-            `).join('')
+        const contenidoDosis = dosisPendientes.length
+            ? dosisPendientes.map(item => {
+                const estadoVisual = item.atrasada
+                    ? '<span style="color: #B42318; font-weight: 700;">Atrasada</span>'
+                    : '<span style="color: #0866E8; font-weight: 700;">Pendiente</span>';
+
+                return `
+                    <article class="mc-api-card">
+                        <h4>${escapar(item.medicamento)}</h4>
+                        <p><strong>Tratamiento:</strong> ${escapar(item.tratamiento)}</p>
+                        <p><strong>Fecha:</strong> ${escapar(mostrarFecha(item.fecha))}</p>
+                        <p><strong>Hora:</strong> ${escapar(mostrarHora(item.hora))}</p>
+                        <p><strong>Estado:</strong> ${estadoVisual}</p>
+                    </article>
+                `;
+            }).join('')
             : mostrarVacio(
-                'No tienes dosis pendientes próximas',
+                'No tienes dosis pendientes',
                 'Cuando tengas dosis programadas pendientes, aparecerán aquí.'
             );
 
@@ -931,7 +1161,7 @@ MedControlAPI.initialize();
 
         grid.innerHTML = `
             <section class="mc-api-dose-list">
-                <h3>Próximas dosis</h3>
+                <h3>Dosis pendientes</h3>
                 ${contenidoDosis}
             </section>
 
@@ -940,8 +1170,8 @@ MedControlAPI.initialize();
                 ${contenidoAlertas}
             </section>
         `;
+        grid.insertAdjacentHTML('afterbegin', contenidoGrafico);
     }
-
     function renderizarAlertas() {
         const stats = document.querySelector('.stats');
         const grid = document.querySelector('.grid');
@@ -1188,6 +1418,16 @@ MedControlAPI.initialize();
         };
     }
 
+    // Permite filtrar el historial de dosis por estado.
+    document.addEventListener('change', event => {
+        if (!event.target.matches('[data-mc-dose-filter]')) {
+            return;
+        }
+
+        if (!esPacienteBackend()) return;
+
+        renderizarDosis();
+    });
     // Intercepta los botones propios de esta integración.
     document.addEventListener('click', async event => {
         const botonAlerta = event.target.closest('[data-mc-alert-read]');
