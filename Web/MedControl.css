@@ -3541,3 +3541,532 @@ a:focus-visible {
         min-width: 0;
     }
 }
+
+/* ==========================================================
+   MEDCONTROL - PRESENTACION PROFESIONAL DE DOSIS
+   ========================================================== */
+
+.mc-api-dose-list .mc-dose-professional {
+    display: flex;
+    flex-direction: column;
+    gap: 19px;
+    padding: 22px;
+    background: #FFFFFF;
+    border: 1px solid #E0EAF3;
+    border-radius: 17px;
+    box-shadow: 0 5px 18px rgba(9, 44, 77, .045);
+    transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.mc-api-dose-list .mc-dose-professional:hover {
+    border-color: #B9D5E9;
+    box-shadow: 0 8px 23px rgba(9, 44, 77, .075);
+}
+
+.mc-dose-card-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.mc-dose-title {
+    min-width: 0;
+}
+
+.mc-dose-eyebrow {
+    display: block;
+    margin-bottom: 7px;
+    color: #7890A7;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.1px;
+}
+
+.mc-api-dose-list .mc-dose-title h4 {
+    margin: 0;
+    color: #102F50;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.mc-dose-concentration {
+    display: block;
+    margin-top: 5px;
+    color: #71869B;
+    font-size: 13px;
+}
+
+.mc-dose-status {
+    flex-shrink: 0;
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.mc-dose-status.pending {
+    color: #1765B0;
+    background: #EAF4FF;
+}
+
+.mc-dose-status.taken {
+    color: #13834E;
+    background: #E8F7EF;
+}
+
+.mc-dose-status.omitted {
+    color: #A65D24;
+    background: #FFF3E7;
+}
+
+.mc-dose-status.unknown {
+    color: #52677C;
+    background: #EDF1F5;
+}
+
+.mc-dose-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 15px;
+    background: #F6F9FC;
+    border: 1px solid #EAF0F6;
+    border-radius: 12px;
+}
+
+.mc-dose-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.mc-dose-detail span {
+    color: #71869B;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.mc-dose-detail strong {
+    color: #254663;
+    font-size: 13px;
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.mc-api-dose-list .mc-dose-professional-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 3px;
+}
+
+.mc-dose-professional-actions button {
+    min-height: 42px;
+}
+
+@media (max-width: 640px) {
+    .mc-api-dose-list .mc-dose-professional {
+        padding: 17px;
+        gap: 15px;
+    }
+
+    .mc-dose-card-heading {
+        flex-wrap: wrap;
+    }
+
+    .mc-dose-details {
+        gap: 13px 9px;
+        padding: 12px;
+    }
+
+    .mc-dose-professional-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .mc-dose-professional-actions button {
+        width: 100%;
+    }
+}
+
+
+/* ==========================================================
+   MEDCONTROL - RESPONSIVE GLOBAL FINAL
+   Telefonos, tablets, notebooks y monitores
+   Conserva la estructura y funcionalidades existentes
+   ========================================================== */
+
+/* Evitar que los elementos internos fuercen el ancho */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+img,
+svg,
+video,
+canvas {
+    max-width: 100%;
+}
+
+.grid,
+.grid > *,
+.stats,
+.stats > *,
+.mc-api-dose-list,
+.mc-api-card,
+.mc-dose-professional,
+.mc-dose-title {
+    min-width: 0;
+}
+
+/* TABLETS Y PANTALLAS MEDIANAS */
+@media screen and (min-width: 641px) and (max-width: 900px) {
+
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+
+    .grid > *,
+    .grid .card,
+    .grid .side {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .mc-api-dose-list:has([data-mc-dose-filter]) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mc-dose-details {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stats:has(.stat-card),
+    .stats:not(:has(.stat-card)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* TELEFONOS */
+@media screen and (max-width: 640px) {
+
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+    }
+
+    .grid > *,
+    .grid .card,
+    .grid .side,
+    .mc-api-dose-list {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .stats:has(.stat-card),
+    .stats:not(:has(.stat-card)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .mc-api-dose-list:has([data-mc-dose-filter]) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mc-dose-card-heading {
+        flex-wrap: wrap;
+    }
+
+    .mc-dose-title {
+        flex: 1 1 160px;
+    }
+
+    .mc-dose-details {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .mc-dose-professional-actions {
+        width: 100%;
+    }
+
+    .mc-dose-professional-actions button {
+        max-width: 100%;
+    }
+
+    .adherence-chart,
+    .grid > .adherence-chart {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .adherence-chart svg {
+        width: 100%;
+        height: auto;
+    }
+
+    .medicine-filter {
+        max-width: 100%;
+    }
+
+    .medicine-row {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .welcome,
+    .card-header {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .table-container,
+    .table-responsive,
+    .table-wrapper {
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* CELULARES ESTRECHOS */
+@media screen and (max-width: 380px) {
+
+    .stats:has(.stat-card),
+    .stats:not(:has(.stat-card)) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mc-api-dose-list .mc-dose-professional {
+        padding: 14px;
+        gap: 13px;
+    }
+
+    .mc-dose-details {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 11px;
+    }
+
+    .mc-dose-card-heading {
+        gap: 9px;
+    }
+
+    .mc-dose-title {
+        flex-basis: 100%;
+    }
+
+    .mc-dose-status {
+        align-self: flex-start;
+    }
+
+    .grid .mc-api-dose-list {
+        padding: 14px;
+    }
+
+    .welcome {
+        padding: 17px 14px;
+    }
+}
+
+/* PREFERENCIAS DE ACCESIBILIDAD */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}
+/* ==========================================================
+   MEDCONTROL - TARJETAS PROFESIONALES DE TRATAMIENTOS
+   ========================================================== */
+
+.grid:has(.mc-treatment-card) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    align-items: stretch;
+    gap: 20px;
+}
+
+.mc-treatment-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 20px;
+    padding: 24px;
+    border: 1px solid #E1EAF3;
+    border-radius: 19px;
+    background: #FFFFFF;
+    box-shadow: 0 5px 20px rgba(9, 44, 77, .045);
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+.mc-treatment-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 25px rgba(9, 44, 77, .08);
+}
+
+.mc-treatment-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.mc-treatment-heading {
+    min-width: 0;
+}
+
+.mc-treatment-overline {
+    display: block;
+    margin-bottom: 7px;
+    color: #71869B;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.1px;
+}
+
+.mc-treatment-heading h3 {
+    margin: 0;
+    color: #092C4D;
+    font-size: 20px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.mc-treatment-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 12px;
+    border-radius: 30px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .35px;
+}
+
+.mc-treatment-status.active {
+    color: #087F63;
+    background: #E4F7F0;
+}
+
+.mc-treatment-status.finished,
+.mc-treatment-status.inactive {
+    color: #64748B;
+    background: #EEF2F6;
+}
+
+.mc-treatment-status.suspended {
+    color: #A45B13;
+    background: #FFF3DF;
+}
+
+.mc-treatment-status.neutral {
+    color: #45617F;
+    background: #EDF3FA;
+}
+
+.mc-treatment-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.mc-treatment-date {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 14px;
+    background: #F5F8FC;
+    border: 1px solid #E8EEF5;
+    border-radius: 12px;
+}
+
+.mc-treatment-date span,
+.mc-treatment-indications > span {
+    color: #71869B;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.mc-treatment-date strong {
+    color: #183B5B;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.mc-treatment-validity {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 12px 14px;
+    background: #F0F8FA;
+    border-radius: 11px;
+}
+
+.mc-treatment-validity-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #45617F;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.mc-treatment-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    background: #08AFAE;
+}
+
+.mc-treatment-validity > strong {
+    color: #087F7D;
+    font-size: 12px;
+}
+
+.mc-treatment-indications {
+    padding-top: 16px;
+    border-top: 1px solid #E8EEF5;
+}
+
+.mc-treatment-indications p {
+    margin: 9px 0 0;
+    color: #45617F;
+    font-size: 14px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+    .mc-treatment-card {
+        padding: 17px;
+        gap: 16px;
+    }
+
+    .mc-treatment-dates {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mc-treatment-validity {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

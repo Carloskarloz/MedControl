@@ -19,6 +19,7 @@ import cl.medcontrol.backend.service.RegistroDosisService;
 
 
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.validation.annotation.Validated;
 
@@ -55,7 +56,7 @@ public class RegistroDosisController {
     public RegistroDosis crearPendiente(
             Principal principal,
             @PathVariable Long horarioDosisId,
-            @RequestBody CrearDosisRequest request) {
+            @Valid @RequestBody CrearDosisRequest request) {
 
         return registroDosisService.crearPendiente(
             principal.getName(),

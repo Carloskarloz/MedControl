@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import cl.medcontrol.backend.dto.MedicamentoDisponibleResponse;
 import cl.medcontrol.backend.model.Medicamento;
 import cl.medcontrol.backend.service.MedicamentoService;
 import jakarta.validation.Valid;
@@ -30,6 +31,12 @@ public class MedicamentoController {
     @GetMapping
     public List<Medicamento> listarTodos() {
         return medicamentoService.listarTodos();
+    }
+
+    // Listar medicamentos disponibles para pacientes
+    @GetMapping("/disponibles")
+    public List<MedicamentoDisponibleResponse> listarDisponiblesParaPaciente() {
+        return medicamentoService.listarDisponiblesParaPaciente();
     }
 
     // Listar medicamentos con stock bajo (10 unidades o menos)

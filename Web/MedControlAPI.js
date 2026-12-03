@@ -540,6 +540,20 @@ MedControlAPI.initialize();
         };
     }
 
+    // Solo permite resolver dosis cuya fecha programada sea hoy.
+    function esFechaDeHoy(fechaProgramada) {
+        const fecha = String(fechaProgramada || '').slice(0, 10);
+        const ahora = new Date();
+
+        const hoy = [
+            ahora.getFullYear(),
+            String(ahora.getMonth() + 1).padStart(2, '0'),
+            String(ahora.getDate()).padStart(2, '0')
+        ].join('-');
+
+        return /^\d{4}-\d{2}-\d{2}$/.test(fecha)
+            && fecha === hoy;
+    }
     async function cargarDatos() {
         if (!esPacienteBackend()) return;
 
@@ -658,29 +672,114 @@ MedControlAPI.initialize();
             return;
         }
 
-        grid.innerHTML = tratamientosReales.map(tratamiento => `
-            <article class="mc-api-card">
-                <h3>${escapar(tratamiento.nombre)}</h3>
-                <p>
-                    <strong>Estado:</strong>
-                    ${escapar(tratamiento.estado)}
-                </p>
-                <p>
-                    <strong>Inicio:</strong>
-                    ${escapar(mostrarFecha(tratamiento.fechaInicio))}
-                </p>
-                <p>
-                    <strong>Término:</strong>
-                    ${escapar(mostrarFecha(tratamiento.fechaFin))}
-                </p>
-                <p>
-                    <strong>Indicaciones:</strong>
-                    ${escapar(tratamiento.indicaciones || 'Sin indicaciones')}
-                </p>
-            </article>
-        `).join('');
-    }
+        grid.innerHTML = tratamientosReales.map(tratamiento => {
+            const estado = String(tratamiento.estado || 'SIN ESTADO')
+                .toUpperCase();
 
+            const clasesEstado = {
+                'ACTIVO': 'active',
+                'FINALIZADO': 'finished',
+                'INACTIVO': 'inactive',
+                'SUSPENDIDO': 'suspended'
+            };
+
+            const claseEstado = clasesEstado[estado] || 'neutral';
+
+            const fechaInicio = tratamiento.fechaInicio
+                ? mostrarFecha(tratamiento.fechaInicio)
+                : 'No definida';
+
+            const fechaFin = tratamiento.fechaFin
+                ? mostrarFecha(tratamiento.fechaFin)
+                : 'Sin fecha definida';
+
+            let vigencia = estado === 'ACTIVO' && !tratamiento.fechaFin
+                ? 'Tratamiento activo, sin fecha de término establecida.'
+                : 'No hay información suficiente para determinar la vigencia.';
+
+            const coincidencia = String(tratamiento.fechaFin || '')
+                .slice(0, 10)
+                .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+            if (estado === 'ACTIVO' && coincidencia) {
+                const fechaFinalUTC = Date.UTC(
+                    Number(coincidencia[1]),
+                    Number(coincidencia[2]) - 1,
+                    Number(coincidencia[3])
+                );
+
+                const ahora = new Date();
+
+                const hoyUTC = Date.UTC(
+                    ahora.getFullYear(),
+                    ahora.getMonth(),
+                    ahora.getDate()
+                );
+
+                const diasRestantes = Math.round(
+                    (fechaFinalUTC - hoyUTC) / 86400000
+                );
+
+                if (diasRestantes > 0) {
+                    vigencia = `Quedan ${diasRestantes} días de vigencia`;
+                } else if (diasRestantes === 0) {
+                    vigencia = 'El término está programado para hoy';
+                } else {
+                    vigencia = 'La fecha de término ya pasó';
+                }
+            }
+
+            const indicaciones = String(
+                tratamiento.indicaciones || ''
+            ).trim();
+
+            return `
+                <article class="mc-api-card mc-treatment-card">
+
+                    <div class="mc-treatment-header">
+                        <div class="mc-treatment-heading">
+                            <span class="mc-treatment-overline">
+                                TRATAMIENTO
+                            </span>
+                            <h3>${escapar(tratamiento.nombre || 'Sin nombre')}</h3>
+                        </div>
+
+                        <span class="mc-treatment-status ${claseEstado}">
+                            ${escapar(estado)}
+                        </span>
+                    </div>
+
+                    <div class="mc-treatment-dates">
+                        <div class="mc-treatment-date">
+                            <span>Fecha de inicio</span>
+                            <strong>${escapar(fechaInicio)}</strong>
+                        </div>
+
+                        <div class="mc-treatment-date">
+                            <span>Fecha de término</span>
+                            <strong>${escapar(fechaFin)}</strong>
+                        </div>
+                    </div>
+
+                    <div class="mc-treatment-validity">
+                        <span class="mc-treatment-validity-label">
+                            <span class="mc-treatment-dot"></span>
+                            Vigencia del tratamiento
+                        </span>
+                        <strong>${escapar(vigencia)}</strong>
+                    </div>
+
+                    <div class="mc-treatment-indications">
+                        <span>Indicaciones médicas</span>
+                        <p>${escapar(
+                            indicaciones || 'No se han registrado indicaciones para este tratamiento.'
+                        )}</p>
+                    </div>
+
+                </article>
+            `;
+        }).join('');
+    }
     function renderizarDosis() {
         const stats = document.querySelector('.stats');
         const grid = document.querySelector('.grid');
@@ -743,8 +842,9 @@ MedControlAPI.initialize();
         const filtroActual =
             document.querySelector('[data-mc-dose-filter]')?.value || 'TODAS';
 
+        // Orden cronológico: primero las dosis más próximas.
         const dosisOrdenadas = [...dosis].sort((a, b) =>
-            String(b.fecha || '').localeCompare(String(a.fecha || ''))
+            String(a.fecha || '').localeCompare(String(b.fecha || ''))
         );
 
         const dosisFiltradas = filtroActual === 'TODAS'
@@ -790,45 +890,62 @@ MedControlAPI.initialize();
                         <p>No se encontraron registros con el estado seleccionado.</p>
                     </div>
                 ` : dosisFiltradas.map(item => {
-                    const puedeResolver = item.estado === 'PENDIENTE';
+                    const puedeResolver = item.estado === 'PENDIENTE' && esFechaDeHoy(item.fecha);
+
+                    const estadoClase = {
+                        PENDIENTE: 'pending',
+                        TOMADA: 'taken',
+                        OMITIDA: 'omitted'
+                    }[item.estado] || 'unknown';
+
+                    const estadoTexto = {
+                        PENDIENTE: 'Pendiente',
+                        TOMADA: 'Tomada',
+                        OMITIDA: 'Omitida'
+                    }[item.estado] || item.estado;
 
                     return `
-                        <article class="mc-api-card">
-                            <h4>${escapar(item.medicamento)}</h4>
+                        <article class="mc-api-card mc-dose-professional">
+                            <div class="mc-dose-card-heading">
+                                <div class="mc-dose-title">
+                                    <span class="mc-dose-eyebrow">MEDICAMENTO</span>
+                                    <h4>${escapar(item.medicamento)}</h4>
+                                    <span class="mc-dose-concentration">
+                                        ${escapar(item.concentracion || 'Concentración no especificada')}
+                                    </span>
+                                </div>
 
-                            <p>
-                                <strong>Concentración:</strong>
-                                ${escapar(item.concentracion || 'No especificada')}
-                            </p>
+                                <span class="mc-dose-status ${estadoClase}">
+                                    ${escapar(estadoTexto)}
+                                </span>
+                            </div>
 
-                            <p>
-                                <strong>Dosis:</strong>
-                                ${escapar(item.dosis)}
-                                ${escapar(item.unidad)}
-                            </p>
+                            <div class="mc-dose-details">
+                                <div class="mc-dose-detail">
+                                    <span>Dosis</span>
+                                    <strong>
+                                        ${escapar(item.dosis)} ${escapar(item.unidad)}
+                                    </strong>
+                                </div>
 
-                            <p>
-                                <strong>Tratamiento:</strong>
-                                ${escapar(item.tratamiento)}
-                            </p>
+                                <div class="mc-dose-detail">
+                                    <span>Horario</span>
+                                    <strong>${escapar(mostrarHora(item.hora))}</strong>
+                                </div>
 
-                            <p>
-                                <strong>Fecha:</strong>
-                                ${escapar(mostrarFecha(item.fecha))}
-                            </p>
+                                <div class="mc-dose-detail">
+                                    <span>Fecha programada</span>
+                                    <strong>${escapar(mostrarFecha(item.fecha))}</strong>
+                                </div>
 
-                            <p>
-                                <strong>Hora:</strong>
-                                ${escapar(mostrarHora(item.hora))}
-                            </p>
-
-                            <p>
-                                <strong>Estado:</strong>
-                                ${escapar(item.estado)}
-                            </p>
+                                <div class="mc-dose-detail">
+                                    <span>Tratamiento</span>
+                                    <strong>${escapar(item.tratamiento)}</strong>
+                                </div>
+                            </div>
 
                             ${puedeResolver ? `
-                                <div class="mc-api-actions">
+                                <div class="mc-api-actions mc-dose-professional-actions">
                                     <button type="button"
                                         class="primary"
                                         data-mc-dose-action="tomar"
@@ -845,8 +962,7 @@ MedControlAPI.initialize();
                                 </div>
                             ` : ''}
                         </article>
-                    `;
-                }).join('')}
+                    `;                }).join('')}
             </section>
         `;
     }
@@ -959,6 +1075,19 @@ MedControlAPI.initialize();
             }
         });
 
+        // Adherencia global de las dosis resueltas en los últimos 30 días.
+        const totalesGrafico = Array.from(datosDiarios.values()).reduce(
+            (acumulado, dato) => ({
+                tomadas: acumulado.tomadas + dato.tomadas,
+                total: acumulado.total + dato.total
+            }),
+            { tomadas: 0, total: 0 }
+        );
+
+        const adherenciaGrafico = totalesGrafico.total > 0
+            ? Math.round((totalesGrafico.tomadas / totalesGrafico.total) * 100)
+            : null;
+
         const diasGrafico = Array.from({ length: 30 }, (_, indice) => {
             const fecha = new Date(
                 fechaInicioGrafico.getFullYear(),
@@ -1043,7 +1172,7 @@ MedControlAPI.initialize();
                         <h3>Adherencia de los últimos 30 días</h3>
                         <p>Porcentaje diario de dosis tomadas sobre dosis resueltas</p>
                     </div>
-                    <strong>${adherencia === null ? '—' : `${adherencia}%`}</strong>
+                    <strong>${adherenciaGrafico === null ? '—' : `${adherenciaGrafico}%`}</strong>
                 </div>
 
                 ${datosDiarios.size > 0 ? `
@@ -1363,6 +1492,30 @@ MedControlAPI.initialize();
         if (!esPacienteBackend()) return;
 
         if (!Number.isInteger(id) || id <= 0) return;
+        if (!['tomar', 'omitir'].includes(accion)) return;
+
+        const registro = dosisReales.find(
+            item => Number(item?.id) === id
+        );
+
+        if (!registro) {
+            alert('No se encontró la dosis. Actualiza la información e inténtalo nuevamente.');
+            return;
+        }
+
+        const dosisActual = obtenerDatosDosis(registro);
+
+        if (dosisActual.estado !== 'PENDIENTE') {
+            alert('Esta dosis ya fue resuelta o no está pendiente.');
+            await refrescarDatos();
+            return;
+        }
+
+        if (!esFechaDeHoy(dosisActual.fecha)) {
+            alert('Solo puedes registrar u omitir dosis correspondientes al día actual.');
+            await refrescarDatos();
+            return;
+        }
 
         const botones = document.querySelectorAll(
             `[data-mc-dose-id="${id}"]`

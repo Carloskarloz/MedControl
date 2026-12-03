@@ -1,6 +1,8 @@
 package cl.medcontrol.backend.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -85,6 +87,32 @@ public class RegistroDosisService {
             );
         }
 
+        var tratamiento = horario.getTratamientoMedicamento().getTratamiento();
+
+        if (!"ACTIVO".equals(tratamiento.getEstado())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "No se pueden registrar dosis para un tratamiento inactivo"
+            );
+        }
+
+        LocalDate fechaDosis = fechaHoraProgramada.toLocalDate();
+
+        if (tratamiento.getFechaInicio() == null
+                || fechaDosis.isBefore(tratamiento.getFechaInicio())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "La dosis no puede programarse antes del inicio del tratamiento"
+            );
+        }
+
+        if (tratamiento.getFechaFin() != null
+                && fechaDosis.isAfter(tratamiento.getFechaFin())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "La dosis no puede programarse después del término del tratamiento"
+            );
+        }
         List<RegistroDosis> registros =
             registroRepository.findByHorarioDosisId(horarioDosisId);
 
@@ -121,9 +149,10 @@ public class RegistroDosisService {
         );
 
         validarPendiente(registro);
+        validarFechaProgramada(registro);
 
         registro.setEstado("TOMADA");
-        registro.setFechaHoraReal(LocalDateTime.now());
+        registro.setFechaHoraReal(LocalDateTime.now(ZoneId.of("America/Santiago")));
 
         return registroRepository.save(registro);
     }
@@ -138,6 +167,7 @@ public class RegistroDosisService {
         );
 
         validarPendiente(registro);
+        validarFechaProgramada(registro);
 
         registro.setEstado("OMITIDA");
         registro.setFechaHoraReal(null);
@@ -212,6 +242,30 @@ public class RegistroDosisService {
             ));
     }
 
+    // Solo se permite registrar dosis programadas para el día actual en Chile.
+    private void validarFechaProgramada(RegistroDosis registro) {
+
+        if (registro.getFechaHoraProgramada() == null) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "La dosis no tiene una fecha programada válida"
+            );
+        }
+
+        LocalDate fechaProgramada =
+            registro.getFechaHoraProgramada().toLocalDate();
+
+        LocalDate hoy = LocalDate.now(
+            ZoneId.of("America/Santiago")
+        );
+
+        if (!fechaProgramada.equals(hoy)) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Solo puedes registrar dosis programadas para el día de hoy"
+            );
+        }
+    }
     private void validarPendiente(RegistroDosis registro) {
 
         if (!"PENDIENTE".equals(registro.getEstado())) {

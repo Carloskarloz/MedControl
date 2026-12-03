@@ -1,7 +1,8 @@
-
 package cl.medcontrol.backend.service;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,7 @@ public class HorarioDosisService {
             );
 
         validarDatos(datos);
+        validarSinDuplicados(tratamientoMedicamentoId, datos, null);
 
         HorarioDosis horario = new HorarioDosis(
             tratamientoMedicamento,
@@ -85,6 +87,11 @@ public class HorarioDosisService {
         HorarioDosis horario = obtenerHorarioPropio(email, id);
 
         validarDatos(datos);
+        validarSinDuplicados(
+            horario.getTratamientoMedicamento().getId(),
+            datos,
+            id
+        );
 
         horario.setHoraProgramada(datos.getHoraProgramada());
         horario.setDiasSemana(datos.getDiasSemana().trim());
@@ -166,6 +173,63 @@ public class HorarioDosisService {
             ));
     }
 
+    private void validarSinDuplicados(
+            Long tratamientoMedicamentoId,
+            HorarioDosis datos,
+            Long horarioIdExcluir) {
+
+        List<HorarioDosis> existentes =
+            horarioRepository.findByTratamientoMedicamentoIdAndActivoTrue(
+                tratamientoMedicamentoId
+            );
+
+        for (HorarioDosis existente : existentes) {
+
+            if (horarioIdExcluir != null
+                    && horarioIdExcluir.equals(existente.getId())) {
+                continue;
+            }
+
+            if (datos.getHoraProgramada().equals(
+                    existente.getHoraProgramada())
+                    && compartenDias(
+                        datos.getDiasSemana(),
+                        existente.getDiasSemana()
+                    )) {
+
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ya existe un horario activo para ese medicamento con la misma hora y días coincidentes"
+                );
+            }
+        }
+    }
+
+    private boolean compartenDias(String diasA, String diasB) {
+
+        String configuracionA = diasA.trim().toUpperCase(Locale.ROOT);
+        String configuracionB = diasB.trim().toUpperCase(Locale.ROOT);
+
+        if ("TODOS".equals(configuracionA)
+                || "TODOS".equals(configuracionB)) {
+            return true;
+        }
+
+        String[] listaA = configuracionA.split(",");
+        String[] listaB = configuracionB.split(",");
+
+        for (String diaA : listaA) {
+            for (String diaB : listaB) {
+
+                if (diaA.trim().equals(diaB.trim())) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private void validarDatos(HorarioDosis datos) {
 
         if (datos == null
@@ -179,11 +243,40 @@ public class HorarioDosisService {
             );
         }
 
-        if (datos.getDiasSemana().trim().length() > 30) {
+        String configuracion = datos.getDiasSemana()
+            .trim()
+            .toUpperCase(Locale.ROOT);
+
+        if (configuracion.length() > 30) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "Los días de la semana no pueden superar los 30 caracteres"
             );
         }
+
+        if (!"TODOS".equals(configuracion)) {
+
+            Set<String> diasValidos = Set.of(
+                "LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"
+            );
+
+            String[] dias = configuracion.split(",", -1);
+
+            for (int i = 0; i < dias.length; i++) {
+
+                dias[i] = dias[i].trim();
+
+                if (!diasValidos.contains(dias[i])) {
+                    throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Configuración de días no válida. Usa LUN,MAR,MIE,JUE,VIE,SAB,DOM o TODOS"
+                    );
+                }
+            }
+
+            configuracion = String.join(",", dias);
+        }
+
+        datos.setDiasSemana(configuracion);
     }
 }

@@ -29,10 +29,21 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "No existe un usuario con ese correo"));
 
+        boolean esFarmacia =
+                "FARMACIA".equalsIgnoreCase(usuario.getRol());
+
+        boolean institucionInactiva =
+                esFarmacia
+                && (usuario.getInstitucion() == null
+                    || !usuario.getInstitucion().isActivo());
+
+        boolean accesoDeshabilitado =
+                !usuario.isActivo() || institucionInactiva;
+
         return User.withUsername(usuario.getEmail())
                 .password(usuario.getPassword())
                 .roles(usuario.getRol())
-                .disabled(!usuario.isActivo())
+                .disabled(accesoDeshabilitado)
                 .build();
     }
 }

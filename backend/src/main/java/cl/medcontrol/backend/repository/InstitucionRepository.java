@@ -13,4 +13,6 @@ public interface InstitucionRepository
     List<Institucion> findByActivoTrue();
 
     List<Institucion> findByTipoIgnoreCase(String tipo);
+
+    boolean existsByRut(String rut);
 }

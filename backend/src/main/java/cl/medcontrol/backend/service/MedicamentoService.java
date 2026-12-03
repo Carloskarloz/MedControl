@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
+import cl.medcontrol.backend.dto.MedicamentoDisponibleResponse;
 import cl.medcontrol.backend.model.Medicamento;
 import cl.medcontrol.backend.repository.MedicamentoRepository;
 
@@ -89,5 +90,21 @@ public class MedicamentoService {
     public List<Medicamento> listarVencidos() {
         return medicamentoRepository.findByFechaVencimientoBefore(
                 LocalDate.now());
+    }
+
+    // Listar medicamentos activos y no vencidos para pacientes
+    public List<MedicamentoDisponibleResponse> listarDisponiblesParaPaciente() {
+
+        LocalDate hoy = LocalDate.now();
+
+        return medicamentoRepository.findDisponiblesParaPaciente(hoy)
+                .stream()
+                .map(medicamento -> new MedicamentoDisponibleResponse(
+                        medicamento.getId(),
+                        medicamento.getNombre(),
+                        medicamento.getPrincipioActivo(),
+                        medicamento.getPresentacion(),
+                        medicamento.getConcentracion()))
+                .toList();
     }
 }

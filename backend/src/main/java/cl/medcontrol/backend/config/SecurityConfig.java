@@ -7,6 +7,10 @@ import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import java.util.List;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -40,10 +44,36 @@ public class SecurityConfig {
     }
 
     @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+
+        configuration.setAllowedOrigins(List.of(
+            "http://localhost:5500",
+            "http://127.0.0.1:5500"
+        ));
+
+        configuration.setAllowedMethods(List.of(
+            "GET", "POST", "PUT", "DELETE", "OPTIONS"
+        ));
+
+        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setAllowCredentials(true);
+        configuration.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source =
+            new UrlBasedCorsConfigurationSource();
+
+        source.registerCorsConfiguration("/**", configuration);
+
+        return source;
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http) throws Exception {
 
         http
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -53,16 +83,30 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
 
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
-                // Login y registro publicos
+                // Login y registro públicos
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/usuarios").permitAll()
+
+                // Instituciones: acceso exclusivo para ADMIN
+                .requestMatchers(
+                    "/api/instituciones",
+                    "/api/instituciones/**"
+                ).hasRole("ADMIN")
 
                 // Usuarios: ADMIN
                 .requestMatchers("/api/usuarios", "/api/usuarios/**")
                     .hasRole("ADMIN")
 
-                // Medicamentos: FARMACIA y ADMIN
+                // Catálogo de medicamentos disponibles
+                // PACIENTE, FARMACIA y ADMIN pueden consultar
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/medicamentos/disponibles"
+                ).hasAnyRole("PACIENTE", "FARMACIA", "ADMIN")
+
+                // Resto de medicamentos: FARMACIA y ADMIN
                 .requestMatchers("/api/medicamentos", "/api/medicamentos/**")
                     .hasAnyRole("FARMACIA", "ADMIN")
 
@@ -88,7 +132,7 @@ public class SecurityConfig {
                     "/api/lotes/*"
                 ).hasAnyRole("FARMACIA", "ADMIN")
 
-                // Bloquear otros metodos y rutas de lotes
+                // Bloquear otros métodos y rutas de lotes
                 .requestMatchers("/api/lotes", "/api/lotes/**")
                     .denyAll()
 
