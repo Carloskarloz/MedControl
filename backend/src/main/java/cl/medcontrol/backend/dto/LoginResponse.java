@@ -7,6 +7,9 @@ public class LoginResponse {
     private String tipo;
     private String email;
     private String rol;
+    private Long institucionId;
+    private String institucionNombre;
+    private String nombre;
 
     public LoginResponse() {
     }
@@ -52,5 +55,29 @@ public class LoginResponse {
 
     public void setRol(String rol) {
         this.rol = rol;
+    }
+
+    public Long getInstitucionId() {
+        return institucionId;
+    }
+
+    public void setInstitucionId(Long institucionId) {
+        this.institucionId = institucionId;
+    }
+
+    public String getInstitucionNombre() {
+        return institucionNombre;
+    }
+
+    public void setInstitucionNombre(String institucionNombre) {
+        this.institucionNombre = institucionNombre;
+    }
+
+    public String getNombre() {
+        return nombre;
+    }
+
+    public void setNombre(String nombre) {
+        this.nombre = nombre;
     }
 }

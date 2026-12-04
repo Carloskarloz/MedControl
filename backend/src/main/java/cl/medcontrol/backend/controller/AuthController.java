@@ -7,6 +7,7 @@ import cl.medcontrol.backend.repository.UsuarioRepository;
 import cl.medcontrol.backend.service.JwtService;
 
 import jakarta.validation.Valid;
+import org.springframework.transaction.annotation.Transactional;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +38,7 @@ public class AuthController {
         this.usuarioRepository = usuarioRepository;
     }
 
+    @Transactional(readOnly = true)
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
 
@@ -60,6 +62,15 @@ public class AuthController {
             response.setTipo("Bearer");
             response.setEmail(usuario.getEmail());
             response.setRol(usuario.getRol());
+            response.setNombre(usuario.getNombre());
+
+            if ("FARMACIA".equals(usuario.getRol())
+                    && usuario.getInstitucion() != null) {
+                response.setInstitucionId(
+                        usuario.getInstitucion().getId());
+                response.setInstitucionNombre(
+                        usuario.getInstitucion().getNombre());
+            }
 
             return ResponseEntity.ok(response);
 

@@ -39,4 +39,16 @@ public interface AlertaRepository extends JpaRepository<Alerta, Long> {
             Long id,
             Long usuarioId
     );
+
+    List<Alerta> findByUsuarioIdAndLoteMedicamentoInstitucionIdOrderByFechaCreacionDesc(
+            Long usuarioId, Long institucionId);
+
+    List<Alerta> findByUsuarioIdAndLoteMedicamentoInstitucionIdAndLeidaFalse(
+            Long usuarioId, Long institucionId);
+
+    long countByUsuarioIdAndLoteMedicamentoInstitucionIdAndLeidaFalse(
+            Long usuarioId, Long institucionId);
+
+    Optional<Alerta> findByIdAndUsuarioIdAndLoteMedicamentoInstitucionId(
+            Long id, Long usuarioId, Long institucionId);
 }

@@ -66,6 +66,11 @@ const MedControlAPI = (() => {
     }
 
     function clearSession() {
+        window.medControlAdminData = null;
+        institutions = loadStoredArray(INSTITUTION_STORAGE_KEY, defaultInstitutions);
+        inventoryLots = loadStoredArray(LOT_STORAGE_KEY, defaultLots);
+        pharmacyInstitutionId = null;
+        selectedInventoryInstitutionId = null;
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(ROLE_KEY);
         localStorage.removeItem(EMAIL_KEY);
@@ -195,7 +200,7 @@ const MedControlAPI = (() => {
         }
     }
 
-    function openApplication(role, name, email) {
+    function openApplication(role, name, email, institucionId = null) {
         if (typeof window.showApplication !== 'function') {
             throw new Error('No se pudo abrir la aplicación MedControl.');
         }
@@ -214,7 +219,699 @@ const MedControlAPI = (() => {
             updatePatientGreeting(name);
         }
 
-        window.showApplication(frontendRole, name, null, email);
+        window.showApplication(frontendRole, name, institucionId, email);
+    }
+
+
+    window.MedControlLotes = {
+
+        esFarmaciaReal() {
+            return localStorage.getItem(ROLE_KEY) === 'FARMACIA' &&
+                Boolean(localStorage.getItem(TOKEN_KEY));
+        },
+
+        async refrescar(token) {
+            const lotes = await request('/api/lotes', {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            if (localStorage.getItem(TOKEN_KEY) !== token) return false;
+
+            if (!Array.isArray(lotes) ||
+                lotes.some(lote =>
+                    Number(lote.institucionId) !== Number(pharmacyInstitutionId))) {
+                throw new Error('Inventario institucional incorrecto. Inicia sesion nuevamente.');
+            }
+
+            inventoryLots = lotes.map(lote => ({
+                id: String(lote.id),
+                institutionId: Number(lote.institucionId),
+                medicine: lote.medicamentoNombre,
+                medicamentoId: lote.medicamentoId,
+                lot: lote.codigoLote,
+                stock: lote.cantidadDisponible,
+                expiry: lote.fechaVencimiento,
+                fechaIngreso: lote.fechaIngreso,
+                estado: lote.estado
+            }));
+
+            return true;
+        },
+
+        async abrir(lot, panel, button) {
+            const token = localStorage.getItem(TOKEN_KEY);
+
+            if (!this.esFarmaciaReal() || button.disabled) return;
+
+            button.disabled = true;
+
+            try {
+                const catalogo = await request('/api/medicamentos', {
+                    method: 'GET',
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+
+                if (localStorage.getItem(TOKEN_KEY) !== token) return;
+
+                if (!Array.isArray(catalogo)) {
+                    throw new Error('Catalogo no valido.');
+                }
+
+                const activos = catalogo.filter(item =>
+                    String(item.estado).toUpperCase() === 'ACTIVO'
+                );
+
+                panel.dataset.type = 'lots';
+                panel.innerHTML = renderLotForm(lot);
+
+                const form = panel.querySelector('[data-lot-form]');
+                const campo = form.querySelector('[name="medicine"]');
+
+                const selector = document.createElement('select');
+                selector.name = 'medicamentoId';
+                selector.required = true;
+
+                selector.add(new Option('Seleccionar medicamento', ''));
+
+                activos.forEach(item => {
+                    selector.add(new Option(item.nombre, String(item.id)));
+                });
+
+                selector.value = lot ? String(lot.medicamentoId) : '';
+                campo.replaceWith(selector);
+
+                const ahora = new Date();
+                const hoy = [
+                    ahora.getFullYear(),
+                    String(ahora.getMonth() + 1).padStart(2, '0'),
+                    String(ahora.getDate()).padStart(2, '0')
+                ].join('-');
+
+                const guardar = form.querySelector('[type="submit"]');
+
+                guardar.insertAdjacentHTML('beforebegin', `
+                    <label>Fecha de ingreso
+                        <input name="fechaIngreso" type="date" required>
+                    </label>
+                    <label>Estado
+                        <select name="estado">
+                            <option value="DISPONIBLE">Disponible</option>
+                            <option value="AGOTADO">Agotado</option>
+                            <option value="VENCIDO">Vencido</option>
+                            <option value="INACTIVO">Inactivo</option>
+                        </select>
+                    </label>
+                    <button type="button" class="link" data-cancel-lot>Cancelar</button>
+                `);
+
+                form.elements.fechaIngreso.value = lot?.fechaIngreso || hoy;
+                form.elements.estado.value = lot?.estado || 'DISPONIBLE';
+
+                form.querySelector('[data-cancel-lot]').onclick = () => {
+                    panel.hidden = true;
+                };
+
+                panel.hidden = false;
+
+            } catch (error) {
+                window.alert('No se pudo cargar el catalogo: ' + error.message);
+            } finally {
+                button.disabled = false;
+            }
+        },
+
+        async guardar(form) {
+            if (!this.esFarmaciaReal()) return;
+
+            const token = localStorage.getItem(TOKEN_KEY);
+            const data = new FormData(form);
+            const id = form.dataset.lotForm;
+            const button = form.querySelector('[type="submit"]');
+
+            if (button.disabled) return;
+
+            const datos = {
+                medicamentoId: Number(data.get('medicamentoId')),
+                codigoLote: String(data.get('lot') || '').trim(),
+                cantidadDisponible: Number(data.get('stock')),
+                fechaIngreso: data.get('fechaIngreso'),
+                fechaVencimiento: data.get('expiry'),
+                estado: data.get('estado')
+            };
+
+            if (!Number.isSafeInteger(datos.medicamentoId) ||
+                datos.medicamentoId <= 0 ||
+                !datos.codigoLote ||
+                !Number.isInteger(datos.cantidadDisponible) ||
+                datos.cantidadDisponible < 0 ||
+                datos.cantidadDisponible > 2147483647 ||
+                !datos.fechaIngreso ||
+                !datos.fechaVencimiento ||
+                datos.fechaVencimiento < datos.fechaIngreso) {
+
+                window.alert('Revisa el medicamento, stock y fechas del lote.');
+                return;
+            }
+
+            if (id && !/^[1-9]\d*$/.test(id)) return;
+
+            button.disabled = true;
+            let guardado = false;
+
+            try {
+                await request(id ? `/api/lotes/${id}` : '/api/lotes', {
+                    method: id ? 'PUT' : 'POST',
+                    headers: { Authorization: `Bearer ${token}` },
+                    body: JSON.stringify(datos)
+                });
+
+                guardado = true;
+
+                if (localStorage.getItem(TOKEN_KEY) !== token) return;
+
+                if (!await this.refrescar(token)) return;
+
+                document.querySelector('#utility-panel').hidden = true;
+                window.updateView('Inventario farmacia');
+
+                window.alert(id
+                    ? 'Lote actualizado correctamente.'
+                    : 'Lote registrado correctamente.');
+
+            } catch (error) {
+                window.alert(guardado
+                    ? 'Lote guardado. Vuelve a iniciar sesion para actualizar el inventario.'
+                    : 'No se pudo guardar el lote: ' + error.message);
+
+                if (guardado) {
+                    document.querySelector('#utility-panel').hidden = true;
+                }
+            } finally {
+                button.disabled = false;
+            }
+        },
+
+        async eliminar(lot, button) {
+            if (!this.esFarmaciaReal() || button.disabled) return;
+
+            if (!/^[1-9]\d*$/.test(String(lot.id))) return;
+
+            if (!window.confirm(`Eliminar el lote ${lot.lot}?`)) return;
+
+            const token = localStorage.getItem(TOKEN_KEY);
+            button.disabled = true;
+            let eliminado = false;
+
+            try {
+                await request(`/api/lotes/${lot.id}`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+
+                eliminado = true;
+
+                if (localStorage.getItem(TOKEN_KEY) !== token) return;
+
+                if (!await this.refrescar(token)) return;
+
+                window.updateView('Inventario farmacia');
+                window.alert('Lote eliminado correctamente.');
+
+            } catch (error) {
+                window.alert(eliminado
+                    ? 'Lote eliminado. Vuelve a iniciar sesion para actualizar el inventario.'
+                    : 'No se pudo eliminar: ' + error.message);
+            } finally {
+                button.disabled = false;
+            }
+        }
+    };
+
+
+    window.MedControlAlertasFarmacia = {
+
+        vigente(token) {
+            return localStorage.getItem(TOKEN_KEY) === token &&
+                localStorage.getItem(ROLE_KEY) === 'FARMACIA' &&
+                currentRole === 'farmacia' &&
+                currentView === 'Alertas';
+        },
+
+        escapar(valor) {
+            const elemento = document.createElement('span');
+            elemento.textContent = String(valor ?? '');
+            return elemento.innerHTML;
+        },
+
+        fecha(valor) {
+            return String(valor ?? '').replace(
+                /(\d{4})-(\d{2})-(\d{2})/g,
+                '$3-$2-$1'
+            ).replace('T', ' ').slice(0, 16);
+        },
+
+        async cargar() {
+            const token = localStorage.getItem(TOKEN_KEY);
+
+            if (!token || !this.vigente(token)) return;
+
+            DOM.content.stats.innerHTML = '';
+            DOM.content.grid.innerHTML =
+                '<section class="card"><p>Cargando alertas...</p></section>';
+
+            try {
+                const alertas = await request('/api/alertas/farmacia/me', {
+                    method: 'GET',
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+
+                if (!this.vigente(token)) return;
+
+                if (!Array.isArray(alertas)) {
+                    throw new Error('Respuesta de alertas no válida.');
+                }
+
+                const pendientes = alertas.filter(x => !x.leida);
+
+                const stock = pendientes.filter(x =>
+                    x.tipo === 'STOCK_BAJO').length;
+
+                const proximos = pendientes.filter(x =>
+                    x.tipo === 'PROXIMO_VENCIMIENTO').length;
+
+                const vencidos = pendientes.filter(x =>
+                    x.tipo === 'LOTE_VENCIDO').length;
+
+                DOM.content.stats.innerHTML = `
+                    <div class="stat">
+                        <label>Alertas pendientes</label>
+                        <strong>${pendientes.length}</strong>
+                    </div>
+                    <div class="stat">
+                        <label>Stock bajo</label>
+                        <strong>${stock}</strong>
+                    </div>
+                    <div class="stat">
+                        <label>Próximos vencimientos</label>
+                        <strong>${proximos}</strong>
+                    </div>
+                    <div class="stat">
+                        <label>Lotes vencidos</label>
+                        <strong>${vencidos}</strong>
+                    </div>
+                `;
+
+                const nombres = {
+                    STOCK_BAJO: 'Stock bajo',
+                    PROXIMO_VENCIMIENTO: 'Próximo vencimiento',
+                    LOTE_VENCIDO: 'Lote vencido'
+                };
+
+                const filas = alertas.map(alerta => {
+                    const mensaje = String(alerta.mensaje ?? '').replace(
+                        /(\d{4})-(\d{2})-(\d{2})/g,
+                        '$3-$2-$1'
+                    );
+
+                    const id = Number(alerta.id);
+
+                    return `
+                        <div class="institution-row">
+                            <div>
+                                <b>${this.escapar(nombres[alerta.tipo] || alerta.tipo)}</b>
+                                <small>${this.escapar(mensaje)}</small>
+                                <small>${this.escapar(this.fecha(alerta.fechaCreacion))}</small>
+                            </div>
+                            <span class="status ${!alerta.leida && alerta.tipo === 'LOTE_VENCIDO' ? 'expired' : ''}">
+                                ${alerta.leida ? 'Leída' : 'Pendiente'}
+                            </span>
+                            ${!alerta.leida && Number.isSafeInteger(id) && id > 0
+                                ? `<button class="link" data-farmacia-alerta="${id}">Marcar como leída</button>`
+                                : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                DOM.content.grid.innerHTML = `
+                    <section class="card institution-card" style="grid-column:1/-1">
+                        <div class="card-header">
+                            <div>
+                                <h2>Alertas de inventario</h2>
+                                <p>Avisos de tu institución</p>
+                            </div>
+                            <button class="link" data-refresh-farmacia-alertas>
+                                Actualizar
+                            </button>
+                        </div>
+                        <div class="institution-list">
+                            ${filas || '<p class="empty-state">No hay alertas registradas para esta institución.</p>'}
+                        </div>
+                    </section>
+                `;
+
+            } catch (error) {
+                if (!this.vigente(token)) return;
+
+                DOM.content.grid.innerHTML = `
+                    <section class="card">
+                        <p>${this.escapar(error.message)}</p>
+                        <button class="link" data-refresh-farmacia-alertas>
+                            Reintentar
+                        </button>
+                    </section>
+                `;
+            }
+        }
+    };
+
+    document.addEventListener('click', async event => {
+        const actualizar = event.target.closest('[data-refresh-farmacia-alertas]');
+        const button = event.target.closest('[data-farmacia-alerta]');
+        const token = localStorage.getItem(TOKEN_KEY);
+
+        if (!window.MedControlAlertasFarmacia.vigente(token)) return;
+
+        if (actualizar) {
+            window.MedControlAlertasFarmacia.cargar();
+            return;
+        }
+
+        if (!button || button.disabled) return;
+
+        const id = button.dataset.farmaciaAlerta;
+
+        if (!/^[1-9]\d*$/.test(id)) return;
+
+        button.disabled = true;
+
+        try {
+            await request(`/api/alertas/farmacia/${id}/leida`, {
+                method: 'PUT',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            if (window.MedControlAlertasFarmacia.vigente(token)) {
+                await window.MedControlAlertasFarmacia.cargar();
+            }
+
+        } catch (error) {
+            window.alert('No se pudo actualizar la alerta: ' + error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    async function cargarInventarioFarmacia(result) {
+        if (result.rol !== 'FARMACIA') return;
+
+        const lotes = await request('/api/lotes', {
+            method: 'GET',
+            headers: {
+                Authorization: `Bearer ${result.token}`
+            }
+        });
+
+        if (!Array.isArray(lotes)) {
+            throw new Error('Respuesta de inventario no valida.');
+        }
+
+        if (result.institucionId == null) {
+            throw new Error('La farmacia no tiene una institucion asociada.');
+        }
+
+        const id = Number(result.institucionId);
+
+        if (lotes.some(lote => Number(lote.institucionId) !== id)) {
+            throw new Error('El inventario contiene una institucion incorrecta.');
+        }
+
+        institutions = [{
+            id: id,
+            name: result.institucionNombre,
+            type: 'Farmacia',
+            active: true
+        }];
+
+        inventoryLots = lotes.map(lote => ({
+            id: String(lote.id),
+            institutionId: Number(lote.institucionId),
+            medicine: lote.medicamentoNombre,
+            medicamentoId: lote.medicamentoId,
+            lot: lote.codigoLote,
+            stock: lote.cantidadDisponible,
+            expiry: lote.fechaVencimiento,
+            fechaIngreso: lote.fechaIngreso,
+            estado: lote.estado
+        }));
+    }
+
+
+    document.addEventListener('click', async event => {
+        const button = event.target.closest('[data-save-assignment]');
+        if (!button || button.disabled) return;
+
+        event.preventDefault();
+
+        if (localStorage.getItem(ROLE_KEY) !== 'ADMIN') return;
+
+        const row = button.closest('.institution-user');
+        const select = row?.querySelector('[data-user-assignment]');
+        const adminData = window.medControlAdminData;
+        const token = localStorage.getItem(TOKEN_KEY);
+
+        if (!select || !adminData || !token) return;
+
+        const user = adminData.farmacias.find(
+            item => item.email === select.dataset.userAssignment
+        );
+
+        if (!user) return;
+
+        const institutionId = select.value;
+
+        if (institutionId !== '' &&
+            (!/^[1-9]\d*$/.test(institutionId) ||
+             !Number.isSafeInteger(Number(institutionId)) ||
+             !institutions.some(item =>
+                 String(item.id) === institutionId &&
+                 item.active &&
+                 String(item.type).toUpperCase() === 'FARMACIA'))) {
+            window.alert('Selecciona una farmacia activa y registrada.');
+            return;
+        }
+        const institutionName =
+            select.options[select.selectedIndex].textContent;
+
+        if (institutionId === user.institutionId) return;
+
+        if (!window.confirm(
+            `¿Confirmas asignar a ${user.name} a ${institutionName}?`
+        )) return;
+
+        button.disabled = true;
+        select.disabled = true;
+        button.textContent = 'Guardando...';
+
+        try {
+            await request(`/api/usuarios/${user.id}/institucion`, {
+                method: 'PUT',
+                headers: { Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    institucionId: institutionId ? Number(institutionId) : null
+                })
+            });
+
+            if (localStorage.getItem(TOKEN_KEY) !== token ||
+                window.medControlAdminData !== adminData) return;
+
+            user.institutionId = institutionId;
+
+            if (button.isConnected) {
+                window.updateView('Instituciones');
+            }
+
+            window.alert('Asignación guardada correctamente.');
+
+        } catch (error) {
+            window.alert('No se pudo guardar la asignación: ' + error.message);
+        } finally {
+            select.disabled = false;
+            button.disabled = select.value === user.institutionId;
+            button.textContent = 'Guardar asignación';
+        }
+    });
+
+
+    window.MedControlInstituciones = {
+        async guardar(form) {
+            const token = localStorage.getItem(TOKEN_KEY);
+            if (!token || localStorage.getItem(ROLE_KEY) !== 'ADMIN') return;
+
+            const data = new FormData(form);
+            const id = form.dataset.institutionForm;
+            const anterior = institutions.find(item => item.id === id);
+            const button = form.querySelector('[type="submit"]');
+
+            if (id && (!/^[1-9]\d*$/.test(id) || !anterior)) {
+                window.alert('Identificador de institucion no valido.');
+                return;
+            }
+
+            if (button?.disabled) return;
+            if (button) button.disabled = true;
+
+            const headers = { Authorization: `Bearer ${token}` };
+
+            const datos = {
+                nombre: String(data.get('name') || '').trim(),
+                rut: String(data.get('rut') ?? anterior?.rut ?? '').trim() || null,
+                direccion: String(data.get('address') || '').trim() || null,
+                telefono: String(data.get('phone') || '').trim() || null,
+                email: String(data.get('email') || '').trim() || null
+            };
+
+            let guardado = false;
+
+            try {
+                await request(id ? `/api/instituciones/${id}` : '/api/instituciones', {
+                    method: id ? 'PUT' : 'POST',
+                    headers,
+                    body: JSON.stringify(datos)
+                });
+
+                guardado = true;
+
+                if (localStorage.getItem(TOKEN_KEY) !== token) return;
+
+                await cargarDatosAdministrador({ rol: 'ADMIN', token });
+
+                document.querySelector('#utility-panel').hidden = true;
+                window.updateView('Instituciones');
+
+                window.alert(id
+                    ? 'Institucion actualizada correctamente.'
+                    : 'Institucion creada correctamente.');
+
+            } catch (error) {
+                window.alert(guardado
+                    ? 'Los datos fueron guardados. Recarga la pagina para actualizar la vista.'
+                    : 'No se pudo guardar: ' + error.message);
+            } finally {
+                if (button) button.disabled = false;
+            }
+        },
+
+        async cambiarEstado(institution, button) {
+            const token = localStorage.getItem(TOKEN_KEY);
+            if (!token || localStorage.getItem(ROLE_KEY) !== 'ADMIN') return;
+
+            if (!/^[1-9]\d*$/.test(String(institution.id))) return;
+
+            const activo = !institution.active;
+            const accion = activo ? 'activar' : 'desactivar';
+
+            if (!window.confirm(`Confirmas ${accion} ${institution.name}?`)) return;
+
+            if (button.disabled) return;
+            button.disabled = true;
+
+            let guardado = false;
+
+            try {
+                await request(`/api/instituciones/${institution.id}/estado`, {
+                    method: 'PUT',
+                    headers: { Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ activo })
+                });
+
+                guardado = true;
+
+                if (localStorage.getItem(TOKEN_KEY) !== token) return;
+
+                await cargarDatosAdministrador({ rol: 'ADMIN', token });
+                window.updateView('Instituciones');
+
+                window.alert('Estado actualizado correctamente.');
+
+            } catch (error) {
+                window.alert(guardado
+                    ? 'El estado fue guardado. Recarga la pagina.'
+                    : 'No se pudo actualizar: ' + error.message);
+            } finally {
+                button.disabled = false;
+            }
+        }
+    };
+
+    async function cargarDatosAdministrador(result) {
+        if (result.rol !== 'ADMIN') return;
+
+        const options = {
+            method: 'GET',
+            headers: {
+                Authorization: `Bearer ${result.token}`
+            }
+        };
+
+        const [instituciones, usuarios, lotes, tratamientos] =
+            await Promise.all([
+                request('/api/instituciones', options),
+                request('/api/usuarios', options),
+                request('/api/lotes', options),
+                request('/api/tratamientos', options)
+            ]);
+
+        if (![instituciones, usuarios, lotes, tratamientos].every(Array.isArray)) {
+            throw new Error('Respuesta administrativa no valida.');
+        }
+
+        institutions = instituciones.map(item => ({
+            id: String(item.id),
+            name: item.nombre,
+            type: item.tipo,
+            address: item.direccion || 'Sin direccion',
+            phone: item.telefono || 'Sin telefono',
+            email: item.email || 'Sin correo',
+            rut: item.rut || '',
+            active: item.activo === true
+        }));
+
+        inventoryLots = lotes.map(lote => ({
+            id: String(lote.id),
+            institutionId: String(lote.institucionId),
+            medicine: lote.medicamentoNombre,
+            medicamentoId: lote.medicamentoId,
+            lot: lote.codigoLote,
+            stock: lote.cantidadDisponible,
+            expiry: lote.fechaVencimiento,
+            fechaIngreso: lote.fechaIngreso,
+            estado: lote.estado
+        }));
+
+        window.medControlAdminData = {
+            usuarios: usuarios.length,
+            usuariosActivos: usuarios.filter(u => u.activo).length,
+            administradores: usuarios.filter(u =>
+                u.rol === 'ADMIN' && u.activo
+            ).length,
+            tratamientosActivos: tratamientos.filter(t =>
+                t.estado === 'ACTIVO'
+            ).length,
+            alertasPendientes: null,
+            farmacias: usuarios.filter(u => u.rol === 'FARMACIA')
+                .map(u => ({
+                    id: String(u.id),
+                    name: u.nombre,
+                    email: u.email,
+                    institutionId: u.institucion?.id != null
+                        ? String(u.institucion.id)
+                        : '',
+                    active: u.activo === true
+                }))
+        };
+
+        selectedInventoryInstitutionId = institutions[0]?.id ?? null;
     }
 
     async function login(email, password) {
@@ -229,7 +926,7 @@ const MedControlAPI = (() => {
             );
         }
 
-        let name = email;
+        let name = result.nombre || email;
 
         if (result.rol === 'PACIENTE') {
             try {
@@ -248,8 +945,10 @@ const MedControlAPI = (() => {
             }
         }
 
+        await cargarInventarioFarmacia(result);
+        await cargarDatosAdministrador(result);
         saveSession(result.token, result.rol, email);
-        openApplication(result.rol, name, email);
+        openApplication(result.rol, name, email, result.institucionId ?? null);
     }
 
     async function register() {

@@ -4070,3 +4070,168 @@ canvas {
         flex-direction: column;
     }
 }
+
+
+/* MEDCONTROL - FORMULARIOS ADMINISTRATIVOS FINALES */
+
+#utility-panel[data-type="institutions"],
+#utility-panel[data-type="lots"] {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    width: min(700px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: 88vh;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 30px;
+    border-radius: 22px;
+    z-index: 1000;
+    box-shadow: 0 0 0 100vmax rgba(9, 44, 77, .30),
+                0 20px 70px rgba(9, 44, 77, .25);
+}
+
+#utility-panel[data-type="institutions"] h3,
+#utility-panel[data-type="lots"] h3 {
+    font-size: 24px;
+    color: var(--mc-navy);
+    margin-bottom: 20px;
+}
+
+#utility-panel .institution-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    min-width: 0;
+    gap: 16px;
+}
+
+#utility-panel .institution-form label {
+    min-width: 0;
+    padding: 0;
+    font-size: 13px;
+}
+
+#utility-panel .institution-form input,
+#utility-panel .institution-form select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+#utility-panel .institution-form .primary {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 8px;
+}
+
+.institution-users .institution-user {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+}
+
+.institution-users .institution-user .field {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+}
+
+.institution-user small {
+    overflow-wrap: anywhere;
+}
+
+.mc-back-institutions {
+    display: block;
+    margin-top: 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #F3F7FC;
+    font-weight: 700;
+}
+
+@media (max-width: 600px) {
+    #utility-panel[data-type="institutions"],
+    #utility-panel[data-type="lots"] {
+        padding: 20px;
+    }
+
+    #utility-panel .institution-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+
+/* MEDCONTROL - BOTON VOLVER INVENTARIO */
+
+.institution-card .card-header .mc-back-institutions {
+    margin: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
+    align-self: center;
+}
+
+@media (max-width: 600px) {
+    .institution-card .card-header {
+        flex-wrap: wrap;
+    }
+
+    .institution-card .card-header .mc-back-institutions {
+        width: 100%;
+        text-align: center;
+        margin-top: 10px;
+    }
+}
+
+
+/* MEDCONTROL - ALINEACION DE STOCK */
+
+.inventory-row:not(:has(.institution-actions)) {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.inventory-row:not(:has(.institution-actions)) > div:first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.inventory-row:not(:has(.institution-actions)) > .status:last-child {
+    width: 110px;
+    min-width: 110px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    text-align: center;
+    margin-left: auto;
+    margin-right: 0;
+    justify-content: center;
+}
+
+.inventory-row:not(:has(.institution-actions)) > .status.expired {
+    flex-shrink: 0;
+}
+
+/* MEDCONTROL - ESTADO BOTON ASIGNACION */
+
+.institution-user [data-save-assignment] {
+    width: 100%;
+    transition: opacity .2s, background .2s;
+}
+
+.institution-user [data-save-assignment]:disabled {
+    background: #e2e8f0 !important;
+    color: #64748b !important;
+    box-shadow: none !important;
+    cursor: not-allowed;
+    transform: none !important;
+}

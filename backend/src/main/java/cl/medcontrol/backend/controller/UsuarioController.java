@@ -107,4 +107,20 @@ public class UsuarioController {
             this.activo = activo;
         }
     }
+
+    @PutMapping("/{id}/institucion")
+    public ResponseEntity<Void> asignarInstitucion(
+            @PathVariable Long id,
+            @RequestBody AsignacionInstitucionRequest solicitud) {
+
+        usuarioService.asignarInstitucion(
+                id, solicitud.institucionId());
+
+        return ResponseEntity.noContent().build();
+    }
+
+    public record AsignacionInstitucionRequest(
+            Long institucionId) {
+    }
+
 }

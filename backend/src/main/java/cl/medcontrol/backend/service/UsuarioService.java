@@ -3,6 +3,11 @@ package cl.medcontrol.backend.service;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import cl.medcontrol.backend.model.Institucion;
+import cl.medcontrol.backend.repository.InstitucionRepository;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,12 +22,15 @@ public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
+    private final InstitucionRepository institucionRepository;
 
     public UsuarioService(
             UsuarioRepository usuarioRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            InstitucionRepository institucionRepository) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
+        this.institucionRepository = institucionRepository;
     }
 
     @Transactional(readOnly = true)
@@ -114,4 +122,39 @@ public class UsuarioService {
         usuarioRepository.deleteById(id);
         return true;
     }
+
+    public void asignarInstitucion(Long usuarioId, Long institucionId) {
+
+        Usuario usuario = usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+
+        if (!"FARMACIA".equals(usuario.getRol())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Solo se pueden asignar usuarios FARMACIA");
+        }
+
+        if (institucionId == null) {
+            usuario.setInstitucion(null);
+        } else {
+            Institucion institucion = institucionRepository
+                    .findById(institucionId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Institucion no encontrada"));
+
+            if (!institucion.isActivo()
+                    || !"FARMACIA".equalsIgnoreCase(institucion.getTipo())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "La institucion debe ser una farmacia activa");
+            }
+
+            usuario.setInstitucion(institucion);
+        }
+
+        usuarioRepository.save(usuario);
+    }
+
 }

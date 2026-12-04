@@ -122,6 +122,7 @@ let institutions = loadStoredArray(INSTITUTION_STORAGE_KEY, defaultInstitutions)
 let inventoryLots = loadStoredArray(LOT_STORAGE_KEY, defaultLots);
 let pharmacyInstitutionId = null;
 let selectedInventoryInstitutionId = null;
+let inventoryFromInstitutions = false;
 
 function loadStoredArray(key, fallback) {
     try {
@@ -175,8 +176,8 @@ function renderRoleNotifications() {
 
     return `
         <h3>Notificaciones administrativas</h3>
-        <p><b>Alertas pendientes</b><br><small>12 avisos esperan revisión del equipo.</small></p>
-        <p><b>Seguimiento de tratamientos</b><br><small>86 tratamientos activos en el sistema.</small></p>
+        <p><b>Alertas pendientes</b><br><small>${window.medControlAdminData ? "Consulta global de alertas pendiente" : "12 avisos esperan revisión del equipo"}.</small></p>
+        <p><b>Seguimiento de tratamientos</b><br><small>${window.medControlAdminData?.tratamientosActivos ?? 86} tratamientos activos en el sistema.</small></p>
     `;
 }
 
@@ -446,10 +447,10 @@ function generateAlertasContent() {
 
 function generateAdminStats() {
     return `
-        <div class="stat"><label>Usuarios registrados</label><strong>128 <em>en sistema</em></strong></div>
-        <div class="stat"><label>Tratamientos activos</label><strong>86 <em>en seguimiento</em></strong></div>
-        <div class="stat"><label>Alertas pendientes</label><strong>12 <em style="color:var(--orange)">revisar</em></strong></div>
-        <div class="stat"><label>Administradores</label><strong>03 <em>autorizados</em></strong></div>
+        <div class="stat"><label>Usuarios registrados</label><strong>${window.medControlAdminData?.usuarios ?? 128} <em>en sistema</em></strong></div>
+        <div class="stat"><label>Tratamientos activos</label><strong>${window.medControlAdminData?.tratamientosActivos ?? 86} <em>en seguimiento</em></strong></div>
+        <div class="stat"><label>Alertas pendientes</label><strong>${window.medControlAdminData ? (window.medControlAdminData.alertasPendientes ?? "—") : 12} <em style="color:var(--orange)">revisar</em></strong></div>
+        <div class="stat"><label>Administradores</label><strong>${String(window.medControlAdminData?.administradores ?? 3).padStart(2, "0")} <em>autorizados</em></strong></div>
     `.trim();
 }
 
@@ -457,12 +458,12 @@ function generateAdminContent() {
     return `
         <section class="card">
             <div class="card-header">
-                <div><h2>Actividad del sistema</h2><p>Resumen de la plataforma · datos de demostración</p></div>
+                <div><h2>Actividad del sistema</h2><p>Resumen de la plataforma · ${window.medControlAdminData ? "Datos reales" : "Datos de demostración"}</p></div>
             </div>
             <div class="alert-list">
-                <div class="alert"><i class="dot green"></i><div><b>Usuarios</b><small>128 cuentas registradas · 114 activas este mes</small></div></div>
-                <div class="alert"><i class="dot"></i><div><b>Tratamientos</b><small>86 tratamientos activos requieren seguimiento</small></div></div>
-                <div class="alert"><i class="dot red"></i><div><b>Alertas pendientes</b><small>12 avisos esperan revisión del equipo</small></div></div>
+                <div class="alert"><i class="dot green"></i><div><b>Usuarios</b><small>${window.medControlAdminData?.usuarios ?? 128} cuentas registradas · ${window.medControlAdminData?.usuariosActivos ?? 114} habilitadas</small></div></div>
+                <div class="alert"><i class="dot"></i><div><b>Tratamientos</b><small>${window.medControlAdminData?.tratamientosActivos ?? 86} tratamientos activos requieren seguimiento</small></div></div>
+                <div class="alert"><i class="dot red"></i><div><b>Alertas pendientes</b><small>${window.medControlAdminData ? "Consulta global de alertas pendiente" : "12 avisos esperan revisión del equipo"}</small></div></div>
             </div>
         </section>
         <div class="side">
@@ -478,6 +479,9 @@ function generateAdminContent() {
 }
 
 function getPharmacyUsers() {
+    if (currentRole === "administrador" && window.medControlAdminData) {
+        return window.medControlAdminData.farmacias;
+    }
     const users = [
         { name: 'Farmacia Central', email: 'farmaciaa@medcontrol.demo', institutionId: 'farmacia-a', active: true },
         { name: 'Instituto San Lucas', email: 'farmaciab@medcontrol.demo', institutionId: 'farmacia-b', active: true }
@@ -544,10 +548,11 @@ function generateInstitutionContent() {
     const userRows = getPharmacyUsers().map(user => `
         <div class="institution-user">
             <div><b>${user.name}</b><small>${user.email}</small></div>
-            <select class="field" data-user-assignment="${user.email}" aria-label="Institución de ${user.email}">
+            <select class="field" data-user-assignment="${user.email}" data-original-institution="${user.institutionId || ''}" aria-label="Institución de ${user.email}">
                 <option value="">Sin institución</option>
                 ${institutions.map(item => `<option value="${item.id}" ${item.id === user.institutionId ? 'selected' : ''}>${item.name}</option>`).join('')}
             </select>
+            ${window.medControlAdminData ? '<button type="button" class="primary" data-save-assignment disabled>Guardar asignación</button>' : ''}
         </div>
     `).join('');
 
@@ -599,7 +604,7 @@ function generateInventoryContent(institutionId = (currentRole === 'administrado
                             <button class="link" data-lot-action="edit" data-lot-id="${lot.id}">Editar</button>
                             <button class="link" data-lot-action="delete" data-lot-id="${lot.id}">Eliminar</button>
                         </div>
-                    ` : `<span class="status">${lot.stock} unidades</span>`}
+                    ` : (expired ? `<span class="status">${lot.stock} unidades</span>` : "")}
                 </div>
             `;
         }).join('');
@@ -608,7 +613,7 @@ function generateInventoryContent(institutionId = (currentRole === 'administrado
         <section class="card institution-card">
             <div class="card-header">
                 <div><h2>${institution.name}</h2><p>${institution.type} · Inventario exclusivo</p></div>
-                ${currentRole === 'farmacia' ? '<button class="primary" data-lot-action="new">+ Nuevo lote</button>' : ''}
+                ${currentRole === 'farmacia' ? '<button class="primary" data-lot-action="new">+ Nuevo lote</button>' : currentRole === 'administrador' && inventoryFromInstitutions ? '<button class="link mc-back-institutions" data-back-institutions="true">&larr; Volver a instituciones</button>' : ''}
             </div>
             <div class="institution-list">${rows || '<p class="empty-state">No hay lotes registrados para esta institución.</p>'}</div>
         </section>
@@ -663,7 +668,7 @@ const ORIGINAL_STATE = {
  */
 function updateView(viewName) {
     if (currentRole === 'administrador' && !['Administración', 'Instituciones', 'Inventario farmacia'].includes(viewName)) return;
-    if (currentRole === 'farmacia' && viewName !== 'Inventario farmacia') return;
+    if (currentRole === 'farmacia' && !['Inventario farmacia', 'Alertas'].includes(viewName)) return;
     if (currentRole === 'usuario' && ['Administración', 'Instituciones', 'Inventario farmacia'].includes(viewName)) return;
 
     currentView = viewName;
@@ -688,6 +693,10 @@ function updateView(viewName) {
     } else if (viewName === 'Dosis') {
         DOM.content.stats.innerHTML = generateDosisStats();
         DOM.content.grid.innerHTML = generateDosisContent();
+    } else if (viewName === 'Alertas' && currentRole === 'farmacia') {
+        DOM.welcome.title.textContent = 'Alertas de farmacia';
+        DOM.welcome.text.textContent = 'Control de stock y vencimientos de tu institución.';
+        window.MedControlAlertasFarmacia.cargar();
     } else if (viewName === 'Alertas') {
         DOM.content.stats.innerHTML = generateAlertasStats();
         DOM.content.grid.innerHTML = generateAlertasContent();
@@ -697,6 +706,9 @@ function updateView(viewName) {
     } else if (viewName === 'Medicamentos') {
         DOM.content.stats.innerHTML = generateMedicamentosStats();
         DOM.content.grid.innerHTML = generateMedicamentosContent();
+    } else if (viewName === 'Administración') {
+        DOM.content.stats.innerHTML = generateAdminStats();
+        DOM.content.grid.innerHTML = generateAdminContent();
     } else if (viewName === 'Instituciones') {
         DOM.content.stats.innerHTML = generateInstitutionStats();
         DOM.content.grid.innerHTML = generateInstitutionContent();
@@ -777,6 +789,7 @@ function resolveAlert(alertId) {
 }
 
 function navigateToView(viewName) {
+    inventoryFromInstitutions = false;
     const navItem = Array.from(DOM.nav.items).find(item => item.dataset.view === viewName);
     if (!navItem || navItem.hidden) return;
 
@@ -851,7 +864,7 @@ function showApplication(role, userName = null, institutionId = null, userEmail 
         if (role === 'administrador') {
             item.hidden = !item.dataset.role?.includes('admin');
         } else if (role === 'farmacia') {
-            item.hidden = !item.dataset.role?.includes('farmacia');
+            item.hidden = !(item.dataset.role?.includes('farmacia') || (item.dataset.view === 'Alertas' && window.MedControlLotes?.esFarmaciaReal()));
         } else {
             item.hidden = item.dataset.role !== undefined;
         }
@@ -1101,10 +1114,14 @@ function setupLogin() {
     });
 
     DOM.login.logoutButton.addEventListener('click', () => {
+        window.medControlAdminData = null;
+        institutions = loadStoredArray(INSTITUTION_STORAGE_KEY, defaultInstitutions);
+        inventoryLots = loadStoredArray(LOT_STORAGE_KEY, defaultLots);
         currentRole = null;
         currentUserEmail = null;
         pharmacyInstitutionId = null;
         selectedInventoryInstitutionId = null;
+        inventoryFromInstitutions = false;
         DOM.header.utilityPanel.hidden = true;
         DOM.header.utilityPanel.replaceChildren();
         hideMedicineDetailTooltip();
@@ -1196,11 +1213,13 @@ function renderInstitutionForm(institution = null) {
         <h3>${institution ? 'Editar institución' : 'Nueva institución'}</h3>
         <form class="institution-form" data-institution-form="${institution?.id || ''}">
             <label>Nombre<input name="name" value="${institution?.name || ''}" required></label>
-            <label>Tipo<select name="type"><option ${institution?.type === 'Farmacia' ? 'selected' : ''}>Farmacia</option><option ${institution?.type === 'Institución de salud' ? 'selected' : ''}>Institución de salud</option></select></label>
+            <label>Tipo<select name="type"><option value="Farmacia">Farmacia</option></select></label>
+            <label>RUT<input name="rut" maxlength="12" value="${institution?.rut || ''}" placeholder="Opcional"></label>
             <label>Dirección<input name="address" value="${institution?.address || ''}" required></label>
-            <label>Teléfono<input name="phone" value="${institution?.phone || ''}" required></label>
-            <label>Correo electrónico<input name="email" type="email" value="${institution?.email || ''}" required></label>
-            <label>Estado<select name="active"><option value="true" ${institution?.active !== false ? 'selected' : ''}>Activa</option><option value="false" ${institution?.active === false ? 'selected' : ''}>Inactiva</option></select></label>
+            <label>Teléfono<input name="phone" value="${(institution?.phone === 'Sin telefono' ? '' : institution?.phone) || ''}" required></label>
+            <label>Correo electrónico<input name="email" type="email" value="${(institution?.email === 'Sin correo' ? '' : institution?.email) || ''}" required></label>
+            <label>Estado<input value="${institution?.active === false ? 'Inactiva' : 'Activa'}" readonly></label>
+            <input type="hidden" name="active" value="${institution?.active !== false}">
             <button class="primary" type="submit">Guardar</button>
         </form>
     `;
@@ -1353,13 +1372,23 @@ function handleActionButtonClick(event) {
                 panel.hidden = false;
             }
         } else if (action === 'toggle' && institution) {
+            if (currentRole === 'administrador' && window.medControlAdminData) {
+                window.MedControlInstituciones.cambiarEstado(institution, button);
+                return;
+            }
             institution.active = !institution.active;
             saveInstitutions();
             updateView('Instituciones');
         } else if (action === 'inventory' && institution) {
+            inventoryFromInstitutions = true;
             selectedInventoryInstitutionId = institution.id;
             updateView('Inventario farmacia');
         }
+        return;
+    }
+
+    if (button.dataset.backInstitutions) {
+        navigateToView("Instituciones");
         return;
     }
 
@@ -1377,10 +1406,23 @@ function handleActionButtonClick(event) {
         if (action === 'new' || action === 'edit') {
             if (panel) {
                 panel.dataset.type = 'lots';
+                if (window.MedControlLotes?.esFarmaciaReal()) {
+                    window.MedControlLotes.abrir(
+                        action === 'edit' ? lot : null,
+                        panel,
+                        button
+                    );
+                    return;
+                }
+
                 panel.innerHTML = renderLotForm(action === 'edit' ? lot : null);
                 panel.hidden = false;
             }
         } else if (action === 'delete' && lot) {
+            if (window.MedControlLotes?.esFarmaciaReal()) {
+                window.MedControlLotes.eliminar(lot, button);
+                return;
+            }
             inventoryLots = inventoryLots.filter(item => item.id !== lot.id);
             saveLots();
             updateView('Inventario farmacia');
@@ -1446,6 +1488,13 @@ function handleTreatmentFilterChange(event) {
     if (!(filter instanceof HTMLSelectElement)) return;
 
     if (filter.dataset.userAssignment) {
+        if (window.medControlAdminData) {
+            const button = filter.closest(".institution-user")?.querySelector("[data-save-assignment]");
+            if (button) {
+                button.disabled = filter.value === filter.dataset.originalInstitution;
+            }
+            return;
+        }
         let associations = {};
         try {
             associations = JSON.parse(localStorage.getItem(PHARMACY_ASSIGNMENT_STORAGE_KEY) || '{}');
@@ -1515,6 +1564,10 @@ function handleInstitutionSubmit(event) {
     const data = new FormData(event.target);
 
     if (institutionForm) {
+        if (currentRole === 'administrador' && window.medControlAdminData) {
+            window.MedControlInstituciones.guardar(institutionForm);
+            return;
+        }
         const institutionId = institutionForm.dataset.institutionForm;
         const institutionData = {
             id: institutionId || `institution-${Date.now()}`,
@@ -1536,6 +1589,10 @@ function handleInstitutionSubmit(event) {
     }
 
     if (lotForm) {
+        if (window.MedControlLotes?.esFarmaciaReal()) {
+            window.MedControlLotes.guardar(lotForm);
+            return;
+        }
         const institutionId = lotForm.dataset.institutionId;
         if (!institutionId) return;
         const lotId = lotForm.dataset.lotForm;

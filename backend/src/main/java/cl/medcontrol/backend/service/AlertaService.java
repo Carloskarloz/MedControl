@@ -362,8 +362,8 @@ public class AlertaService {
         Usuario usuario = obtenerUsuarioFarmacia(email);
 
         return alertaRepository
-                .findByUsuarioIdOrderByFechaCreacionDesc(
-                        usuario.getId()
+                .findByUsuarioIdAndLoteMedicamentoInstitucionIdOrderByFechaCreacionDesc(
+                        usuario.getId(), usuario.getInstitucion().getId()
                 );
     }
 
@@ -373,8 +373,8 @@ public class AlertaService {
         Usuario usuario = obtenerUsuarioFarmacia(email);
 
         return alertaRepository
-                .findByUsuarioIdAndLeidaFalse(
-                        usuario.getId()
+                .findByUsuarioIdAndLoteMedicamentoInstitucionIdAndLeidaFalse(
+                        usuario.getId(), usuario.getInstitucion().getId()
                 );
     }
 
@@ -384,8 +384,8 @@ public class AlertaService {
         Usuario usuario = obtenerUsuarioFarmacia(email);
 
         return alertaRepository
-                .countByUsuarioIdAndLeidaFalse(
-                        usuario.getId()
+                .countByUsuarioIdAndLoteMedicamentoInstitucionIdAndLeidaFalse(
+                        usuario.getId(), usuario.getInstitucion().getId()
                 );
     }
 
@@ -396,9 +396,9 @@ public class AlertaService {
         Usuario usuario = obtenerUsuarioFarmacia(email);
 
         Alerta alerta = alertaRepository
-                .findByIdAndUsuarioId(
+                .findByIdAndUsuarioIdAndLoteMedicamentoInstitucionId(
                         alertaId,
-                        usuario.getId()
+                        usuario.getId(), usuario.getInstitucion().getId()
                 )
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
