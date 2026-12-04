@@ -282,6 +282,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/tratamientos", "/api/tratamientos/**")
                     .denyAll()
 
+                .requestMatchers(HttpMethod.POST, "/api/tratamiento-medicamentos/*/finalizar").hasRole("PACIENTE")
                 .anyRequest().authenticated()
             )
 

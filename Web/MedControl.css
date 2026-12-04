@@ -4235,3 +4235,33 @@ canvas {
     cursor: not-allowed;
     transform: none !important;
 }
+
+
+/* MEDCONTROL - COLORES DE ESTADOS DE DOSIS */
+
+body:has([data-mc-dose-filter]) .stats .stat-card:nth-child(2) {
+    --dose-color: #1765B0;
+    --dose-background: #EAF4FF;
+}
+
+body:has([data-mc-dose-filter]) .stats .stat-card:nth-child(3) {
+    --dose-color: #13834E;
+    --dose-background: #E8F7EF;
+}
+
+body:has([data-mc-dose-filter]) .stats .stat-card:nth-child(4) {
+    --dose-color: #A65D24;
+    --dose-background: #FFF3E7;
+}
+
+body:has([data-mc-dose-filter]) .stats .stat-card:not(:first-child)::before {
+    background: var(--dose-color);
+}
+
+body:has([data-mc-dose-filter]) .stats .stat-card:not(:first-child)::after {
+    background: var(--dose-background);
+}
+
+body:has([data-mc-dose-filter]) .stats .stat-card:not(:first-child) strong {
+    color: var(--dose-color);
+}

@@ -1,4 +1,4 @@
-﻿package com.example.miappmedica
+package com.example.miappmedica
 
 import android.content.Context
 import okhttp3.Interceptor
@@ -143,6 +143,11 @@ data class CrearDosisRequest(
 // API REST
 
 interface MedControlApi {
+
+    @POST("api/tratamiento-medicamentos/{id}/finalizar")
+    suspend fun finalizarSeguimiento(
+        @Path("id") tratamientoMedicamentoId: Long
+    ): Response<Unit>
 
     @POST("api/usuarios")
     suspend fun registrarUsuario(

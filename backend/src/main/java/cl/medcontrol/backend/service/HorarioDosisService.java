@@ -23,6 +23,7 @@ import cl.medcontrol.backend.repository.UsuarioRepository;
 public class HorarioDosisService {
 
     private final HorarioDosisRepository horarioRepository;
+    private final cl.medcontrol.backend.repository.RegistroDosisRepository registroRepository;
     private final TratamientoMedicamentoRepository tratamientoMedicamentoRepository;
     private final UsuarioRepository usuarioRepository;
     private final PacienteRepository pacienteRepository;
@@ -31,12 +32,14 @@ public class HorarioDosisService {
             HorarioDosisRepository horarioRepository,
             TratamientoMedicamentoRepository tratamientoMedicamentoRepository,
             UsuarioRepository usuarioRepository,
-            PacienteRepository pacienteRepository) {
+            PacienteRepository pacienteRepository,
+            cl.medcontrol.backend.repository.RegistroDosisRepository registroRepository) {
 
         this.horarioRepository = horarioRepository;
         this.tratamientoMedicamentoRepository = tratamientoMedicamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.pacienteRepository = pacienteRepository;
+        this.registroRepository = registroRepository;
     }
 
     @Transactional(readOnly = true)
@@ -278,5 +281,27 @@ public class HorarioDosisService {
         }
 
         datos.setDiasSemana(configuracion);
+    }
+
+    public void finalizarSeguimiento(String email, Long id) {
+        obtenerTratamientoMedicamentoPropio(email, id);
+
+        var horarios = horarioRepository
+            .findByTratamientoMedicamentoIdAndActivoTrue(id);
+
+        for (HorarioDosis horario : horarios) {
+            horario.setActivo(false);
+            horarioRepository.save(horario);
+
+            var registros = registroRepository
+                .findByHorarioDosisId(horario.getId());
+
+            for (var registro : registros) {
+                if ("PENDIENTE".equals(registro.getEstado())) {
+                    registro.setEstado("CANCELADA");
+                    registroRepository.save(registro);
+                }
+            }
+        }
     }
 }

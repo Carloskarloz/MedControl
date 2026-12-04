@@ -33,7 +33,7 @@ CREATE TABLE `registro_dosis` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_registro_horario_fecha` (`horario_dosis_id`,`fecha_hora_programada`),
   CONSTRAINT `fk_registro_horario` FOREIGN KEY (`horario_dosis_id`) REFERENCES `horarios_dosis` (`id`),
-  CONSTRAINT `chk_registro_estado` CHECK ((`estado` in (_utf8mb4'PENDIENTE',_utf8mb4'TOMADA',_utf8mb4'OMITIDA')))
+  CONSTRAINT `chk_registro_estado` CHECK ((`estado` in (_utf8mb4'PENDIENTE',_utf8mb4'TOMADA',_utf8mb4'OMITIDA',_utf8mb4'CANCELADA')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

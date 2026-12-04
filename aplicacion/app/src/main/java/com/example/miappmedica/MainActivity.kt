@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -51,7 +52,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.miappmedica.ui.AdminSessionScreen
 import com.example.miappmedica.ui.theme.MiAppMedicaTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
@@ -101,7 +101,8 @@ data class Medicamento(
     val registroDosisId: Long? = null,
     val horaProgramada: String? = null,
     val unidadDosis: String? = null,
-    val estado: String = "PENDIENTE"
+    val estado: String = "PENDIENTE",
+    val tratamientoMedicamentoId: Long? = null
 )
 
 // Modelo de datos para el Perfil Clínico del Paciente
@@ -157,9 +158,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onIrARegistro = {
                                     navController.navigate("registro")
-                                },
-                                onIrAAdmin = {
-                                    navController.navigate("admin_session")
                                 }
                             )
                         }
@@ -199,17 +197,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // RUTA 4: MÓDULO DE ADMINISTRADOR
-                        composable("admin_session") {
-                            AdminSessionScreen(
-                                onCerrarSesion = {
-                                    TokenManager.eliminar(this@MainActivity)
-                                    navController.navigate("login") {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -271,8 +258,7 @@ private fun EncabezadoMarcaMedControl() {
 @Composable
 fun PantallaLogin(
     onLoginExitoso: (DatosPaciente) -> Unit,
-    onIrARegistro: () -> Unit,
-    onIrAAdmin: () -> Unit
+    onIrARegistro: () -> Unit
 ) {
     val context = LocalContext.current
     val sharedPref = remember {
@@ -286,9 +272,6 @@ fun PantallaLogin(
     var mensajeError by remember { mutableStateOf("") }
     var cargando by remember { mutableStateOf(false) }
 
-    var mostrarDialogoAdminClave by remember { mutableStateOf(false) }
-    var claveAdminInput by remember { mutableStateOf("") }
-    var errorClaveAdmin by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -388,6 +371,12 @@ fun PantallaLogin(
                                         }
                                     } else {
                                         val sesion = respuesta.body()!!
+
+                                        if (sesion.rol != "PACIENTE") {
+                                            TokenManager.eliminar(context)
+                                            mensajeError = "Esta aplicación es exclusiva para pacientes. Ingresa desde la plataforma web de MedControl."
+                                            return@launch
+                                        }
                                         TokenManager.guardar(context, sesion.token)
 
                                         val ficha = api.obtenerMiFicha()
@@ -481,74 +470,8 @@ fun PantallaLogin(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-
-        TextButton(onClick = { mostrarDialogoAdminClave = true }) {
-            Text("Acceso Administrador", color = TextoGris)
-        }
     }
 
-    if (mostrarDialogoAdminClave) {
-        AlertDialog(
-            onDismissRequest = {
-                mostrarDialogoAdminClave = false
-                errorClaveAdmin = false
-                claveAdminInput = ""
-            },
-            title = { Text("Acceso Administrador") },
-            text = {
-                Column {
-                    Text("Ingresa la clave secreta de administrador:")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = claveAdminInput,
-                        onValueChange = {
-                            claveAdminInput = it
-                            errorClaveAdmin = false
-                        },
-                        label = { Text("Contraseña Admin") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = errorClaveAdmin
-                    )
-                    if (errorClaveAdmin) {
-                        Text(
-                            text = "Clave incorrecta",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (claveAdminInput == "admin123") {
-                            mostrarDialogoAdminClave = false
-                            claveAdminInput = ""
-                            onIrAAdmin()
-                        } else {
-                            errorClaveAdmin = true
-                        }
-                    }
-                ) {
-                    Text("Ingresar")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        mostrarDialogoAdminClave = false
-                        claveAdminInput = ""
-                        errorClaveAdmin = false
-                    }
-                ) {
-                    Text("Cancelar")
-                }
-            }
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1092,7 +1015,7 @@ fun ContenedorPrincipal(
                         .substringBefore("T")
                         .ifBlank { "Sin fecha" },
                     medicamento = medicamento?.nombre ?: "Medicamento",
-                    dosis = "$cantidad $unidad".trim(),
+                    dosis = "$cantidad ${formatearUnidadDosis(cantidad, unidad)}".trim(),
                     horaRegistrada = fechaHora.substringAfter("T", ""),
                     fueTomada = estado == "TOMADA",
                     estado = estado
@@ -1102,7 +1025,9 @@ fun ContenedorPrincipal(
             listaMedicamentos = registros
                 .filter { registro ->
                     registro.fechaHoraProgramada
-                        ?.substringBefore("T") == fechaHoy
+                        ?.substringBefore("T") == fechaHoy &&
+                    registro.horarioDosis?.activo == true &&
+                    registro.estado != "CANCELADA"
                 }
                 .mapNotNull { registro ->
                     val tratamientoMedicamento =
@@ -1128,6 +1053,7 @@ fun ContenedorPrincipal(
                             registroDosisId = registro.id,
                             horaProgramada = registro.horarioDosis?.horaProgramada,
                             unidadDosis = tratamientoMedicamento.unidadDosis,
+                            tratamientoMedicamentoId = tratamientoMedicamento.id,
                             estado = estado
                         )
                     }
@@ -1227,7 +1153,21 @@ fun ContenedorPrincipal(
                 PantallaListaMedicamentos(
                     listaMedicamentos = listaMedicamentos,
                     medicamentosDisponibles = medicamentosDisponibles,
-                    onAgregarMedicamento = { medicamentoId, nombre, cantidad, unidad, frecuencia, horaInicial ->
+                    onAgregarMedicamento = agregar@{ medicamentoId, nombre, cantidad, unidad, frecuencia, horaInicial ->
+
+                        val alergias = datosPaciente.alergias
+                            .split(',', ';', '\n')
+                            .map { it.trim() }
+                            .filter { it.length >= 3 }
+
+                        if (alergias.any { nombre.contains(it, ignoreCase = true) }) {
+                            Toast.makeText(
+                                context,
+                                "Posible alergia a este medicamento. Consulta con un profesional de salud antes de agregarlo.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@agregar
+                        }
                         scope.launch {
                             try {
                                 val formatoFecha = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -1352,6 +1292,24 @@ fun ContenedorPrincipal(
                                     "No se pudo completar el registro: ${e.message}",
                                     Toast.LENGTH_LONG
                                 ).show()
+                            }
+                        }
+                    },
+                    onFinalizar = { id ->
+                        scope.launch {
+                            try {
+                                val respuesta = api.finalizarSeguimiento(id)
+                                if (respuesta.isSuccessful) {
+                                    listaMedicamentos = listaMedicamentos.filterNot {
+                                        it.tratamientoMedicamentoId == id
+                                    }
+                                    cargarDatosDesdeApi()
+                                    Toast.makeText(context, "Seguimiento finalizado correctamente", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "No se pudo finalizar (${respuesta.code()})", Toast.LENGTH_LONG).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Error de conexión", Toast.LENGTH_LONG).show()
                             }
                         }
                     },
@@ -1566,9 +1524,9 @@ fun PantallaPerfil(
 
                     HorizontalDivider(color = Color(0xFFE4E7EB))
 
-                    ItemPerfil(label = "Teléfono Personal", valor = datosPaciente.telefonoPropio)
+                    ItemPerfil(label = "Teléfono", valor = formatearTelefono(datosPaciente.telefonoPropio))
                     HorizontalDivider(color = Color(0xFFF0F4F8))
-                    ItemPerfil(label = "Contacto Emergencia", valor = datosPaciente.contactoEmergencia)
+                    ItemPerfil(label = "Emergencia", valor = formatearTelefono(datosPaciente.contactoEmergencia))
                 }
             }
 
@@ -1604,49 +1562,241 @@ fun PantallaPerfil(
 @Composable
 fun PantallaHistorial(historialDosis: List<RegistroHistorial>) {
 
-    val registrosVisibles = historialDosis.filter {
-        it.estado == "TOMADA" || it.estado == "OMITIDA"
+    var filtro by remember { mutableStateOf(0) }
+
+    val registros = remember(historialDosis) {
+        historialDosis.filter {
+            it.estado == "TOMADA" || it.estado == "OMITIDA"
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+    val tomadas = registros.count { it.estado == "TOMADA" }
+    val omitidas = registros.count { it.estado == "OMITIDA" }
+
+    val registrosVisibles = remember(registros, filtro) {
+        when (filtro) {
+            1 -> registros.filter { it.estado == "TOMADA" }
+            2 -> registros.filter { it.estado == "OMITIDA" }
+            else -> registros
+        }
+    }
+
+    val grupos = remember(registrosVisibles) {
+        registrosVisibles.groupBy { it.fecha }
+            .toSortedMap(compareByDescending<String> { it })
+    }
+
+    val hoy = java.time.LocalDate.now().toString()
+    val ayer = java.time.LocalDate.now().minusDays(1).toString()
+
+    var fechasAbiertas by remember {
+        mutableStateOf(setOf(hoy))
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "Historial de dosis",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF102A43)
-        )
-
-        Text(
-            text = "Consulta las dosis que has tomado u omitido.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF64748B)
-        )
-
-        if (registrosVisibles.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+        item(key = "titulo_historial") {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Aún no hay dosis registradas en tu historial.",
-                    textAlign = TextAlign.Center,
-                    color = Color.Gray,
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "Historial de dosis",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF102A43)
+                )
+
+                Text(
+                    text = "Consulta las dosis que has tomado u omitido.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF64748B)
                 )
             }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
+        }
+
+        item(key = "resumen_historial") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFF092C4D)
+                )
             ) {
-                items(registrosVisibles, key = { it.id }) { registro ->
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "RESUMEN DEL HISTORIAL",
+                        color = Color(0xFF08D3C2),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        listOf(
+                            Triple("Registradas", registros.size, Color.White),
+                            Triple("Tomadas", tomadas, Color(0xFF08D3C2)),
+                            Triple("Omitidas", omitidas, Color(0xFFFFC078))
+                        ).forEach { dato ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = dato.second.toString(),
+                                    color = dato.third,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.headlineMedium
+                                )
+                                Text(
+                                    text = dato.first,
+                                    color = Color(0xFFCAD8E5),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "filtros_historial") {
+            val opciones = listOf(
+                "Todos (${registros.size})",
+                "Tomadas ($tomadas)",
+                "Omitidas ($omitidas)"
+            )
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(opciones.size) { indice ->
+                    FilterChip(
+                        selected = filtro == indice,
+                        onClick = { filtro = indice },
+                        label = { Text(opciones[indice]) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AzulPrincipal.copy(alpha = 0.14f),
+                            selectedLabelColor = AzulPrincipal
+                        )
+                    )
+                }
+            }
+        }
+
+        if (registrosVisibles.isEmpty()) {
+            item(key = "historial_vacio") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color.White
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (registros.isEmpty()) {
+                                "Aún no hay dosis registradas en tu historial."
+                            } else {
+                                "No hay registros para este filtro."
+                            },
+                            textAlign = TextAlign.Center,
+                            color = Color(0xFF64748B)
+                        )
+                    }
+                }
+            }
+        }
+
+        grupos.forEach { (fecha, registrosDia) ->
+
+            val partes = fecha.split("-")
+            val fechaFormateada = if (partes.size == 3) {
+                "${partes[2]}-${partes[1]}-${partes[0]}"
+            } else {
+                fecha
+            }
+
+            val tituloFecha = when (fecha) {
+                hoy -> "Hoy, $fechaFormateada"
+                ayer -> "Ayer, $fechaFormateada"
+                else -> fechaFormateada
+            }
+
+            val abierto = fecha in fechasAbiertas
+
+            item(key = "fecha_$fecha") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFE3EAF1))
+                ) {
+                    TextButton(
+                        onClick = {
+                            fechasAbiertas = if (abierto) {
+                                fechasAbiertas - fecha
+                            } else {
+                                fechasAbiertas + fecha
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = tituloFecha,
+                                    color = Color(0xFF102A43),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+
+                                Text(
+                                    text = "${registrosDia.size} dosis registradas",
+                                    color = Color(0xFF64748B),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
+                            Text(
+                                text = if (abierto) "▲" else "▼",
+                                color = AzulPrincipal
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (abierto) {
+                items(registrosDia, key = { "registro_${it.id}" }) { registro ->
 
                     val tomada = registro.estado == "TOMADA"
 
@@ -1662,19 +1812,15 @@ fun PantallaHistorial(historialDosis: List<RegistroHistorial>) {
                         Color(0xFFFFF4E5)
                     }
 
-                    val fechaPartes = registro.fecha.split("-")
-                    val fechaFormateada = if (fechaPartes.size == 3) {
-                        "${fechaPartes[2]}/${fechaPartes[1]}/${fechaPartes[0]}"
-                    } else {
-                        registro.fecha
-                    }
-
-                    val horaFormateada = registro.horaRegistrada
+                    val hora = registro.horaRegistrada
                         .take(5)
                         .ifBlank { "No disponible" }
 
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = fondoTarjeta
                         )
@@ -1683,7 +1829,6 @@ fun PantallaHistorial(historialDosis: List<RegistroHistorial>) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
@@ -1704,7 +1849,7 @@ fun PantallaHistorial(historialDosis: List<RegistroHistorial>) {
                                 )
 
                                 Text(
-                                    text = "$fechaFormateada • $horaFormateada",
+                                    text = "Hora: $hora",
                                     color = Color(0xFF64748B),
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -1725,6 +1870,7 @@ fun PantallaHistorial(historialDosis: List<RegistroHistorial>) {
         }
     }
 }
+
 // ==========================================
 // PANTALLA 3: LISTA DE MEDICAMENTOS
 // ==========================================
@@ -1734,6 +1880,7 @@ fun PantallaListaMedicamentos(
     listaMedicamentos: List<Medicamento>,
     medicamentosDisponibles: List<MedicamentoApi>,
     onAgregarMedicamento: (Long, String, Double, String, Int, String) -> Unit,
+    onFinalizar: (Long) -> Unit,
     onRegistrarDosis: (Int) -> Unit
 ) {
     var mostrarDialogo by remember { mutableStateOf(false) }
@@ -1809,7 +1956,7 @@ fun PantallaListaMedicamentos(
                 start = 16.dp,
                 end = 16.dp,
                 top = 12.dp,
-                bottom = 100.dp
+                bottom = 120.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -2009,6 +2156,12 @@ fun PantallaListaMedicamentos(
                 items(medicamentosFiltrados, key = { it.id }) { med ->
                     TarjetaMedicamento(
                         medicamento = med,
+                        mostrarMenuFinalizar =
+                            med.tratamientoMedicamentoId != null &&
+                            medicamentosFiltrados.firstOrNull {
+                                it.tratamientoMedicamentoId == med.tratamientoMedicamentoId
+                            }?.id == med.id,
+                        onFinalizar = onFinalizar,
                         onRegistrarDosis = { id ->
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onRegistrarDosis(id)
@@ -2248,9 +2401,13 @@ fun DialogoAgregarMedicamento(
 @Composable
 fun TarjetaMedicamento(
     medicamento: Medicamento,
+    mostrarMenuFinalizar: Boolean = false,
+    onFinalizar: (Long) -> Unit,
     onRegistrarDosis: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var confirmarFinalizacion by remember { mutableStateOf(false) }
+    var menuFinalizarAbierto by remember { mutableStateOf(false) }
     val tomada = medicamento.estado == "TOMADA"
     val omitida = medicamento.estado == "OMITIDA"
     val pendiente = medicamento.estado == "PENDIENTE"
@@ -2332,7 +2489,7 @@ fun TarjetaMedicamento(
                     )
 
                     Text(
-                        text = "${medicamento.dosis} ${medicamento.unidadDosis ?: "mg"} · ${medicamento.horario}",
+                        text = "${medicamento.dosis} ${formatearUnidadDosis(medicamento.dosis, medicamento.unidadDosis.orEmpty())} · ${medicamento.horario}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF647586),
                         maxLines = 2,
@@ -2357,6 +2514,39 @@ fun TarjetaMedicamento(
                         color = colorEstado
                     )
                 }
+                if (mostrarMenuFinalizar) {
+                    Box {
+                        IconButton(
+                            onClick = { menuFinalizarAbierto = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Opciones del medicamento",
+                                tint = Color(0xFF647586)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = menuFinalizarAbierto,
+                            onDismissRequest = { menuFinalizarAbierto = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Finalizar seguimiento",
+                                        color = Color(0xFFD64545)
+                                    )
+                                },
+                                onClick = {
+                                    menuFinalizarAbierto = false
+                                    confirmarFinalizacion = true
+                                }
+                            )
+                        }
+                    }
+                }
+
             }
 
             Column(
@@ -2389,6 +2579,34 @@ fun TarjetaMedicamento(
                         .clip(CircleShape),
                     color = colorEstado,
                     trackColor = Color(0xFFEAF0F5)
+                )
+            }
+
+
+            if (confirmarFinalizacion) {
+                AlertDialog(
+                    onDismissRequest = { confirmarFinalizacion = false },
+                    title = { Text("Finalizar seguimiento") },
+                    text = {
+                        Text("¿Deseas finalizar el seguimiento de ${medicamento.nombre}? Se cancelarán sus dosis pendientes y se conservará el historial. No suspendas medicamentos prescritos sin consultar a un profesional de salud.")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmarFinalizacion = false
+                            medicamento.tratamientoMedicamentoId?.let {
+                                onFinalizar(it)
+                            }
+                        }) {
+                            Text("Finalizar", color = Color(0xFFD64545))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            confirmarFinalizacion = false
+                        }) {
+                            Text("Cancelar")
+                        }
+                    }
                 )
             }
 
@@ -2425,4 +2643,32 @@ fun TarjetaMedicamento(
             }
         }
     }
+}
+
+
+private fun formatearUnidadDosis(cantidad: String, unidad: String): String {
+    val singular = cantidad.toDoubleOrNull() == 1.0
+
+    return when (unidad.trim().lowercase()) {
+        "comprimido", "comprimidos" ->
+            if (singular) "comprimido" else "comprimidos"
+        "capsula", "capsulas", "cápsula", "cápsulas" ->
+            if (singular) "cápsula" else "cápsulas"
+        "tableta", "tabletas" ->
+            if (singular) "tableta" else "tabletas"
+        else -> unidad
+    }
+}
+
+private fun formatearTelefono(telefono: String): String {
+    val limpio = telefono.trim().replace(Regex("[\\s()-]"), "")
+
+    val numero = when {
+        limpio.matches(Regex("9[0-9]{8}")) -> limpio
+        limpio.matches(Regex("\\+569[0-9]{8}")) -> limpio.removePrefix("+56")
+        limpio.matches(Regex("569[0-9]{8}")) -> limpio.removePrefix("56")
+        else -> return telefono
+    }
+
+    return "+56 ${numero.take(1)} ${numero.substring(1, 5)} ${numero.substring(5)}"
 }

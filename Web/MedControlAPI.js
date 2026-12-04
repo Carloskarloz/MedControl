@@ -1234,7 +1234,26 @@ MedControlAPI.initialize();
             medicamento: medicamento?.nombre || 'Medicamento',
             concentracion: medicamento?.concentracion || '',
             dosis: asociacion?.dosis ?? '',
-            unidad: asociacion?.unidadDosis || '',
+            unidad: (() => {
+                const unidad = asociacion?.unidadDosis || '';
+                const singular = Number(asociacion?.dosis) === 1;
+
+                switch (unidad.trim().toLowerCase()) {
+                    case 'comprimido':
+                    case 'comprimidos':
+                        return singular ? 'comprimido' : 'comprimidos';
+                    case 'capsula':
+                    case 'capsulas':
+                    case 'cápsula':
+                    case 'cápsulas':
+                        return singular ? 'cápsula' : 'cápsulas';
+                    case 'tableta':
+                    case 'tabletas':
+                        return singular ? 'tableta' : 'tabletas';
+                    default:
+                        return unidad;
+                }
+            })(),
             tratamiento: tratamiento?.nombre || 'Tratamiento'
         };
     }
@@ -1497,7 +1516,8 @@ MedControlAPI.initialize();
             return;
         }
 
-        const dosis = dosisReales.map(obtenerDatosDosis);
+        const dosis = dosisReales.map(obtenerDatosDosis)
+            .filter(item => item.estado !== 'CANCELADA');
 
         const pendientes = dosis.filter(
             item => item.estado === 'PENDIENTE'
@@ -1690,7 +1710,8 @@ MedControlAPI.initialize();
             String(ahora.getDate()).padStart(2, '0')
         ].join('-');
 
-        const dosis = dosisReales.map(obtenerDatosDosis);
+        const dosis = dosisReales.map(obtenerDatosDosis)
+            .filter(item => item.estado !== 'CANCELADA');
 
         const dosisHoy = dosis.filter(item =>
             String(item.fecha || '').slice(0, 10) === hoy
