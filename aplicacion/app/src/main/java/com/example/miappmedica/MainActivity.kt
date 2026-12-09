@@ -383,15 +383,9 @@ fun PantallaLogin(
 
                                         if (ficha.isSuccessful && ficha.body() != null) {
                                             val datosFicha = ficha.body()!!
-                                            val nombre = sharedPref.getString(
-                                                "nombre",
-                                                usuarioInput.substringBefore("@")
-                                            ) ?: "Paciente"
+                                            val nombre = datosFicha.usuario?.nombre?.takeIf { it.isNotBlank() } ?: usuarioInput.substringBefore("@")
 
-                                            val fecha = sharedPref.getString(
-                                                "fechaNacimiento",
-                                                datosFicha.fechaNacimiento ?: ""
-                                            ) ?: ""
+                                            val fecha = datosFicha.fechaNacimiento ?: ""
 
                                             val edadCalculada = try {
                                                 if (fecha.isNotBlank()) {
@@ -407,16 +401,14 @@ fun PantallaLogin(
                                             val paciente = DatosPaciente(
                                                 nombre = nombre,
                                                 edad = edadCalculada,
-                                                tipoSangre = sharedPref.getString(
-                                                    "tipoSangre",
+                                                tipoSangre = sharedPref.getString("tipoSangre_" + usuarioInput.trim().lowercase(),
                                                     "No especificado"
                                                 ) ?: "No especificado",
                                                 alergias = datosFicha.alergias ?: "Ninguna",
                                                 telefonoPropio = datosFicha.telefono
-                                                    ?: sharedPref.getString("telefonoPropio", "Sin registro")
+                                                    
                                                     ?: "Sin registro",
-                                                contactoEmergencia = sharedPref.getString(
-                                                    "contactoEmergencia",
+                                                contactoEmergencia = sharedPref.getString("contactoEmergencia_" + usuarioInput.trim().lowercase(),
                                                     "Sin registro"
                                                 ) ?: "Sin registro"
                                             )
@@ -432,7 +424,7 @@ fun PantallaLogin(
                                         }
                                     }
                                 } catch (e: Exception) {
-                                    mensajeError = "No se pudo conectar con MedControl. Comprueba que el servidor esté iniciado."
+                                    mensajeError = "Error MedControl: ${e.javaClass.simpleName}"; android.util.Log.e("MedControl", "Error en autenticacion", e)
                                 } finally {
                                     cargando = false
                                 }
@@ -880,10 +872,10 @@ fun PantallaRegistro(
                                                     putString("nombre", nombreCompleto.trim())
                                                     putString("email", correo.trim())
                                                     putString("fechaNacimiento", fechaNacimiento.trim())
-                                                    putString("tipoSangre", sangreTexto)
+                                                    putString("tipoSangre_" + correo.trim().lowercase(), sangreTexto)
                                                     putString("alergias", alergiasTexto)
                                                     putString("telefonoPropio", telPropioTexto)
-                                                    putString("contactoEmergencia", telEmergenciaTexto)
+                                                    putString("contactoEmergencia_" + correo.trim().lowercase(), telEmergenciaTexto)
                                                     remove("contrasena")
                                                     apply()
                                                 }
@@ -908,7 +900,7 @@ fun PantallaRegistro(
                                     }
                                 } catch (e: Exception) {
                                     TokenManager.eliminar(context)
-                                    mensajeError = "No se pudo conectar con MedControl. Comprueba que el servidor esté iniciado."
+                                    mensajeError = "Error MedControl: ${e.javaClass.simpleName}"; android.util.Log.e("MedControl", "Error en autenticacion", e)
                                 } finally {
                                     cargando = false
                                 }
